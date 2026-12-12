@@ -55,7 +55,7 @@ block-beta
 
 - **Multi-Granularity Inconsistency Mining**: Captures conflict signals between text and images at three granularities — Global-Global, Global-Local, and Local-Local.
 - **Hierarchical Conflict Synergy**: A Transformer-based module that enables conflict features at different granularities to communicate and reinforce each other.
-- **Domain-Adaptive Weighting**: Dynamically adjusts the importance of different inconsistency signals based on the news domain (up to 9 categories per dataset, depending on the source; see [Dataset Category Mapping](#dataset-category-mapping)).
+- **Domain-Adaptive Weighting**: Dynamically adjusts the importance of different inconsistency signals based on the news domain across up to nine domain categories, depending on the dataset.
 - **Multi-Scale Semantic Projection**: Employs multiple parallel projection channels to capture polysemous semantic correspondences between text and images.
 
 The diagram follows the main classifier in [model/net.py](model/net.py). The separate `Gossip` driver implements shared and domain-specific experts in [model/gossip.py](model/gossip.py).
@@ -98,7 +98,7 @@ DDIN/
 │   ├── cache.py               # Relative model download caches
 │   ├── partition.py           # Connected sample groups and partition verification
 │   ├── extract.py             # Per-split MAE/CLIP preprocessing for all three datasets
-│   ├── fsplit.py              # FineFake paper classification split (6:2:2)
+│   ├── fsplit.py              # FineFake stratified classification split (6:2:2)
 │   ├── audit.py               # Partition verification for all three datasets
 │   ├── fiximg.py              # Legacy image pkl fix utility (superseded by extract.py)
 │   ├── datasets.py            # Dataset transforms (timm-based train/val augmentation)
@@ -258,7 +258,7 @@ Model downloads use `./model_weights/huggingface` for Hugging Face assets, `./mo
 
 ### Prepare Partitions and Image Caches
 
-Place the released partition references alongside each dataset's prepared annotations as described in [Data Workflow](#data-workflow), then build the image caches:
+Place the released Weibo ID dictionaries under `data/` and the Weibo21 reference pickles under `weibo21/`. Prepare the annotations alongside them, then build and audit the image caches with these commands.
 
 ```bash
 python -B -m utils.extract --dataset weibo --root data
@@ -317,11 +317,11 @@ The AdamW weight decay is **0.01** in the training configuration. Text preparati
 | --- | --- | --- |
 | [Weibo / EANN](https://github.com/yaqingwang/EANN-KDD18) | Released `train_id.pickle`, `validate_id.pickle`, and `test_id.pickle`; retain each post's assigned subset | `data/train_origin.csv`, `val_origin.csv`, `test_origin.csv` |
 | [Weibo21 / MDFEND](https://github.com/kennqiang/MDFEND-Weibo21) | Released `train.pkl`, `val.pkl`, and `test.pkl`; retain the released subset when preparing multimodal Excel annotations | `weibo21/train_datasets.xlsx`, `val_datasets.xlsx`, `test_datasets.xlsx` |
-| [FineFake](https://github.com/Accuser907/FineFake) | The paper's **6:2:2** classification ratio, generated once with this repository's split seed **3407** | `FineFake/train.csv`, `val.csv`, `test.csv` |
+| [FineFake](https://github.com/Accuser907/FineFake) | Stratified **6:2:2** classification split generated once with this repository's split seed **3407** | `FineFake/train.csv`, `val.csv`, `test.csv` |
 
 The [EANN preprocessing code](https://github.com/yaqingwang/EANN-KDD18/blob/master/src/process_data_weibo.py) selects Weibo membership by post ID. Keep `post_id` in the prepared CSVs. The [MDFEND loader](https://github.com/kennqiang/MDFEND-Weibo21/blob/main/utils/dataloader.py) reads its three released DataFrames and filters the undetermined category. Prepare Weibo21 annotations from the corresponding released subset, retaining content and labels while mapping the nine named domains to the English category names below. Put the reference pickles in the dataset root, or select their directory with `--official_root`. Training compares the prepared rows with these references before initializing a backbone.
 
-The [FineFake paper, Section VI-B](https://arxiv.org/html/2404.01336#S6.SS2), specifies the classification ratio and a fixed random seed without publishing seed 3407 as its membership definition. `utils/fsplit.py` reconstructs stratified 60/20/20 row partitions with this repository's seed 3407. Prepare the CSVs once and use the same files for all four training seeds. Weibo and Weibo21 retain **0 = real, 1 = fake**; FineFake retains **0 = fake, 1 = real**.
+`utils/fsplit.py` uses FineFake's 60/20/20 classification ratio and this repository's seed 3407 to assign rows to stratified partitions. Prepare the CSVs once and reuse them for all four training seeds. Weibo and Weibo21 use **0 = real, 1 = fake**. FineFake uses **0 = fake, 1 = real**. [FineFake dataset description](https://arxiv.org/abs/2404.01336)
 
 FineFake preparation retains every input row, including missing or whitespace-only text, and preserves its label, source identifiers and original index during partitioning. Missing text becomes an empty string. The source pickle remains unchanged; the resulting CSVs retain the complete input membership for all training seeds.
 
