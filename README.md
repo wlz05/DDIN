@@ -201,7 +201,7 @@ Key dependencies:
 
 ## Reproducibility
 
-The experiment machine has **8 NVIDIA GeForce RTX 4090 GPUs**. The launcher runs four independent seeds sequentially by default. Use `--seed` to select one seed or `--seeds` to provide a custom list. Each command selects its GPU through `--gpu`.
+The experiment machine has **8 NVIDIA GeForce RTX 4090 GPUs**. The launcher uses four random seeds and runs them sequentially by default. Use `--seed` to select one seed or `--seeds` to provide a custom list. Each command selects its GPU through `--gpu`.
 
 Dataset partitions remain fixed across training runs. FineFake uses a fixed partition seed.
 
