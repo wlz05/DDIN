@@ -201,7 +201,7 @@ Key dependencies:
 
 ## Reproducibility
 
-The experiment machine has **8 NVIDIA GeForce RTX 4090 GPUs**. The launcher uses four random seeds and runs them sequentially by default. Use `--seed` to select one seed or `--seeds` to provide a custom list. Each command selects its GPU through `--gpu`.
+The experiment machine has **8 NVIDIA GeForce RTX 4090 GPUs**. The launcher uses random seeds and runs them sequentially by default. Use `--seed` to select one seed or `--seeds` to provide a custom list. Each command selects its GPU through `--gpu`.
 
 Dataset partitions remain fixed across training runs. FineFake uses a fixed partition seed.
 
@@ -209,7 +209,7 @@ Dataset partitions remain fixed across training runs. FineFake uses a fixed part
 python -B main.py --dataset weibo21 --gpu 0
 ```
 
-Each seed trains independently, selects its checkpoint on validation, and evaluates that checkpoint on the complete test partition. Checkpoints and `result.json` use `./param_model/seed<seed>/<model_name>/`; `./param_model/summary.json` retains each seed's metrics in `byseed` and their equally weighted arithmetic means in `metrics[metric].mean`. `sample_std` uses the four seed results with denominator three. Predictions are not pooled or ensembled before metric calculation. A missing seed aborts the summary; a metric undefined for any seed has an undefined mean. Annotation hashes must stay identical across seeds. A custom `--save_param_dir` changes the common output root.
+Each seed trains independently, selects its checkpoint on validation, and evaluates that checkpoint on the complete test partition. Checkpoints and `result.json` use `./param_model/seed<seed>/<model_name>/`; `./param_model/summary.json` retains each seed's metrics in `byseed` and their equally weighted arithmetic means in `metrics[metric].mean`. `sample_std` reports the sample standard deviation across seeds. Predictions are not pooled or ensembled before metric calculation. A missing seed aborts the summary; a metric undefined for any seed has an undefined mean. Annotation hashes must stay identical across seeds. A custom `--save_param_dir` changes the common output root.
 
 Every seed supplies the same metric paths with finite numeric values or explicit `null`. Missing fields, ambiguous flattened names, empty mappings, Boolean values and numeric strings stop aggregation. An explicit `null`, such as AUC for a single-class subset, preserves the metric and records its undefined seeds without averaging the remaining values.
 
@@ -293,7 +293,7 @@ python main.py --dataset finefake --model_name Gossip --epoch 50 --batchsize 64 
 | `--emb_type` | `bert` | BERT tokenization |
 | `--early_stop` | `5` | Early stopping patience (epochs) |
 | `--seeds` | Built-in grid | Independent training runs and equal-weight seed-metric aggregation |
-| `--seed` | unset | Run one explicit seed instead of the default four-seed experiment |
+| `--seed` | unset | Run one explicit seed instead of the default experiment |
 | `--bert_emb_dim` | `768` | BERT embedding dimension |
 
 The AdamW weight decay is **0.01** in the training configuration. Text preparation uses a maximum of **128 tokens**; CLIP follows its encoder context limit.
@@ -312,7 +312,7 @@ The AdamW weight decay is **0.01** in the training configuration. Text preparati
 
 Use the released Weibo post IDs to assign partitions and retain `post_id` in the prepared CSVs. For Weibo21, use the three released partitions and filter the undetermined category. Prepare Weibo21 annotations from the corresponding released subset, retaining content and labels while mapping the nine named domains to the English category names below. Put the reference pickles in the dataset root, or select their directory with `--official_root`. Training compares the prepared rows with these references before initializing a backbone.
 
-`utils/fsplit.py` uses FineFake's 60/20/20 classification ratio and a fixed partition seed to assign rows to stratified partitions. Prepare the CSVs once and reuse them for all four training seeds. Weibo and Weibo21 use **0 = real, 1 = fake**. FineFake uses **0 = fake, 1 = real**. [FineFake dataset description](https://arxiv.org/abs/2404.01336)
+`utils/fsplit.py` uses FineFake's 60/20/20 classification ratio and a fixed partition seed to assign rows to stratified partitions. Prepare the CSVs once and reuse them across training runs. Weibo and Weibo21 use **0 = real, 1 = fake**. FineFake uses **0 = fake, 1 = real**. [FineFake dataset description](https://arxiv.org/abs/2404.01336)
 
 FineFake preparation retains every input row, including missing or whitespace-only text, and preserves its label, source identifiers and original index during partitioning. Missing text becomes an empty string. The source pickle remains unchanged; the resulting CSVs retain the complete input membership for all training seeds.
 
@@ -336,7 +336,7 @@ After each epoch, evaluate the held-out `val` loader with gradients disabled. Se
 
 ### 5. Final Test
 
-Reload the selected checkpoint, set evaluation mode, and process the complete `test` loader once. Report accuracy, macro precision, macro recall, macro-F1, ROC-AUC, and per-domain metrics from these predictions. Repeat the same fixed partition workflow for each of the four runs, then aggregate the four final test results.
+Reload the selected checkpoint, set evaluation mode, and process the complete `test` loader once. Report accuracy, macro precision, macro recall, macro-F1, ROC-AUC, and per-domain metrics from these predictions. Repeat the fixed partition workflow for each training run, then aggregate the test metrics.
 
 ### Weibo (`data/`) — 9 domains
 
