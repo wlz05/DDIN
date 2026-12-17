@@ -201,7 +201,7 @@ Key dependencies:
 
 ## Reproducibility
 
-The experiment machine has **8 NVIDIA GeForce RTX 4090 GPUs**. The launcher uses random seeds and runs them sequentially by default. Use `--seed` to select one seed or `--seeds` to provide a custom list. Each command selects its GPU through `--gpu`.
+The experiment machine has **8 NVIDIA GeForce RTX 4090 GPUs**. The launcher uses random seeds and runs them sequentially by default. Use `--seed` to set the run seed or `--seeds` to provide a custom list. Each command selects its GPU through `--gpu`.
 
 Dataset partitions remain fixed across training runs. FineFake uses a fixed partition seed.
 
@@ -293,7 +293,7 @@ python main.py --dataset finefake --model_name Gossip --epoch 50 --batchsize 64 
 | `--emb_type` | `bert` | BERT tokenization |
 | `--early_stop` | `5` | Early stopping patience (epochs) |
 | `--seeds` | Built-in grid | Independent training runs and equal-weight seed-metric aggregation |
-| `--seed` | unset | Run one explicit seed instead of the default experiment |
+| `--seed` | unset | Set the run seed |
 | `--bert_emb_dim` | `768` | BERT embedding dimension |
 
 The AdamW weight decay is **0.01** in the training configuration. Text preparation uses a maximum of **128 tokens**; CLIP follows its encoder context limit.
