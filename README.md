@@ -316,7 +316,9 @@ Use the released Weibo post IDs to assign partitions and retain `post_id` in the
 
 FineFake preparation retains every input row, including missing or whitespace-only text, and preserves its label, source identifiers and original index during partitioning. Missing text becomes an empty string. The source pickle remains unchanged; the resulting CSVs retain the complete input membership for all training seeds.
 
-Official Weibo IDs and Weibo21 annotation multiplicities must match their complete released partitions; matching a selected subset is insufficient. Weibo21 applies the same upstream undetermined-category filter during reference matching, leakage auditing and data loading. Missing text becomes an empty string and retains its sample, label and images in every dataset. The audit rejects cross-partition text, image and source identities without reallocating eligible rows. A supplied partition that fails the audit stops before training.
+Official Weibo IDs and Weibo21 annotation multiplicities must match their complete released partitions. Weibo21 applies the same upstream undetermined-category filter during reference matching, leakage auditing and data loading. Missing text becomes an empty string and retains its sample, label and images in every dataset.
+
+The audit rejects cross-partition text, image and source identities before training. It compares trimmed, Unicode-normalized source IDs and preserves leading zeros in text IDs. Store large identifiers as text to avoid spreadsheet rounding. The audit never reallocates eligible rows.
 
 ### 2. Image Caches
 

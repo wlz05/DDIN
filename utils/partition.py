@@ -43,6 +43,17 @@ def eligible_rows(frame, dataset=None):
         return frame.loc[~frame['category'].map(normalized_text).isin(unknown)].copy()
     return frame.copy()
 
+def source_identity(value):
+    if value is None or pd.isna(value):
+        return ''
+    if isinstance(value, (bool, np.bool_)):
+        raise ValueError('Source identifiers cannot be Boolean')
+    if isinstance(value, (float, np.floating)):
+        if not np.isfinite(value) or not value.is_integer() or abs(value) >= 2 ** 53:
+            raise ValueError('Store source identifiers as exact integers or text')
+        value = int(value)
+    return unicodedata.normalize('NFKC', str(value)).strip()
+
 def sample_keys(row, image_root=None, hashes=None, images=None):
     hashes = {} if hashes is None else hashes
     keys = set()
@@ -51,9 +62,9 @@ def sample_keys(row, image_root=None, hashes=None, images=None):
         if text:
             keys.add(('text', hashlib.sha256(text.encode('utf-8')).hexdigest()))
     for column in SOURCE_COLUMNS:
-        value = row.get(column)
-        if value is not None and not pd.isna(value) and str(value).strip():
-            keys.add((column, str(value).strip()))
+        value = source_identity(row.get(column))
+        if value:
+            keys.add((column, value))
     for column in IMAGE_COLUMNS:
         value = row.get(column)
         if value is None or pd.isna(value):
@@ -111,7 +122,8 @@ def audit_frames(frames, image_root=None):
     for name, frame in frames.items():
         if not any(column in frame.columns for column in TEXT_COLUMNS):
             raise ValueError('Missing text column in the ' + name + ' split')
-    combined = pd.concat(list(frames.values()), ignore_index=True)
+    # Keep large integer IDs exact when another split has missing values.
+    combined = pd.concat([frame.astype(object) for frame in frames.values()], ignore_index=True)
     membership = [name for name, frame in frames.items() for _ in range(len(frame))]
     for group in connected_rows(combined, image_root):
         if len({membership[index] for index in group}) > 1:
@@ -130,7 +142,8 @@ def audit_files(paths, image_root=None, dataset=None):
         path = Path(value)
         if path.is_absolute() or str(value).startswith(("/", "\\")) or ntpath.isabs(str(value)) or ntpath.splitdrive(str(value))[0]:
             raise ValueError('Dataset paths must be relative')
-        frame = pd.read_excel(path) if path.suffix.lower() in ('.xlsx', '.xls') else pd.read_csv(path)
+        reader = pd.read_excel if path.suffix.lower() in ('.xlsx', '.xls') else pd.read_csv
+        frame = reader(path, dtype=dict.fromkeys(SOURCE_COLUMNS, object))
         frames[name] = eligible_rows(frame, dataset)
     return audit_frames(frames, image_root)
 

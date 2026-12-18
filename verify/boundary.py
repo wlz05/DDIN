@@ -623,6 +623,23 @@ class PartitionTests(unittest.TestCase):
         frame['source_id'] = ['source', 'source', 'another']
         self.assertEqual(sorted(map(len, connected_rows(frame))), [1, 2])
 
+    def test_mixed_source_types_cannot_hide_repeated_ids(self):
+        for first, second in ((7.0, ' 7 '), (7, '\uff17'), (2 ** 60 + 1, str(2 ** 60 + 1))):
+            frames = grouped_split(self.frame())
+            frames['train']['event_id'] = first
+            frames['test']['event_id'] = second
+            with self.subTest(first=first), self.assertRaisesRegex(ValueError, 'leakage'):
+                audit_frames(frames)
+
+    def test_source_ids_preserve_text_and_reject_lossy_numbers(self):
+        frame = self.frame(3)
+        frame['source_id'] = ['007', '7', None]
+        self.assertEqual(len(connected_rows(frame)), 3)
+        for value in (True, 1.5, float('inf'), float(2 ** 53)):
+            frame['source_id'] = [value, 'other', None]
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'identifiers'):
+                connected_rows(frame)
+
     def test_copied_images_are_detected_by_content(self):
         frames = grouped_split(self.frame())
         with workspace() as root:
