@@ -289,7 +289,7 @@ python main.py --dataset finefake --model_name Gossip --epoch 50 --batchsize 64 
 | `--max_len` | `128` | Maximum text sequence length |
 | `--batchsize` | `64` | Batch size |
 | `--lr` | `0.0001` | Learning rate |
-| `--gpu` | `0` | GPU device ID |
+| `--gpu` | `0` | GPU selection passed to `CUDA_VISIBLE_DEVICES` |
 | `--emb_type` | `bert` | BERT tokenization |
 | `--early_stop` | `5` | Early stopping patience (epochs) |
 | `--seeds` | Built-in grid | Independent training runs and equal-weight seed-metric aggregation |
