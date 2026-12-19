@@ -179,7 +179,7 @@ The audit rejects cross-partition text, image and source identities before train
 
 ### 2. Image Caches
 
-Create MAE and CLIP image tensors independently for `train`, `val`, and `test`. Each pickle contains the tensor, the annotation file's SHA-256, and its preprocessing view (`mae` or `clip`). Cache rows follow the annotation file's original order, including Weibo21's undetermined-category rows. The loader applies the category filter through original row indices; empty-text rows remain aligned with both image views. A missing or unreadable image receives a fixed black placeholder, preserving the row position. Rebuild both views whenever an annotation file changes.
+Create MAE and CLIP image tensors independently for `train`, `val`, and `test`. Each pickle contains the tensor, the annotation file's SHA-256, and its preprocessing view (`mae` or `clip`). Cache rows follow the annotation file's original order, including Weibo21's undetermined-category rows. The loader applies the category filter through original row indices; empty-text rows remain aligned with both image views. Every row requires a readable source image. Rebuild both views whenever an annotation file changes.
 
 Preprocessing uses fixed image transforms and normalization constants. BERT, MAE, and CLIP encode the inputs inside the model. The caches contain preprocessed images; preprocessing loads no learned statistics from the dataset. Apply Chinese-CLIP preprocessing to the CLIP image inputs.
 

@@ -3,13 +3,17 @@
 
 import pandas as pd
 import torch
-import pickle
+import ntpath
 import os
-from PIL import Image, ImageFile
+from pathlib import Path
+from PIL import Image
 from torchvision import transforms
 from tqdm import tqdm
 
-ImageFile.LOAD_TRUNCATED_IMAGES = True
+if __package__:
+    from .features import save_features
+else:
+    from features import save_features
 
 root = './FineFake/'
 
@@ -21,58 +25,28 @@ data_transforms = transforms.Compose([
 ])
 
 def process_split(split):
+    if split not in ("train", "val", "test"):
+        raise ValueError("Unknown input split")
     pkl_path = root + f'{split}.pkl'
     if not os.path.exists(pkl_path):
         raise FileNotFoundError(f"[ERROR] Data pickle not found: {pkl_path}")
 
     df = pd.read_pickle(pkl_path)
     images = []
-    corrupted_count = 0
-    missing_count = 0
-
-    print(f"Restoring {split} set to 4D image tensors (3x224x224)...")
-
-    for img_path in tqdm(df['image_path']):
-        full_path = os.path.join(root, img_path)
-
-        if not os.path.exists(full_path) or not os.path.isfile(full_path):
-            missing_count += 1
-            if missing_count <= 5:
-                print(f"[WARNING] Image file not found: {full_path}, using black placeholder")
-            images.append(torch.zeros(3, 224, 224))
-            continue
-
-        try:
-            im = Image.open(full_path).convert('RGB')
-            im = data_transforms(im)
-            images.append(im)
-        except Exception as e:
-            corrupted_count += 1
-            if corrupted_count <= 5:
-                print(f"[WARNING] Corrupted image: {full_path}, error: {e}")
-            images.append(torch.zeros(3, 224, 224))
-
-    if missing_count > 0:
-        print(f"[INFO] {split}: {missing_count} missing images replaced with black placeholder")
-    if corrupted_count > 0:
-        print(f"[INFO] {split}: {corrupted_count} corrupted images replaced with black placeholder")
-
-    final_tensor = torch.stack(images)
-    output_path = root + f'f_{split}_loader.pkl'
-    try:
-        with open(output_path, 'wb') as f:
-            pickle.dump(final_tensor, f)
-        print(f"[INFO] Saved {split} tensor ({final_tensor.shape}) to {output_path}")
-    except Exception as e:
-        raise IOError(f"[ERROR] Failed to save {output_path}: {e}")
+    for number, value in enumerate(tqdm(df["image_path"]), 1):
+        name = value.strip().replace('\\', '/') if isinstance(value, str) else ''
+        if not name or name.startswith(('/', '~/')) or ntpath.splitdrive(name)[0] or '..' in Path(name).parts:
+            raise ValueError(f"Invalid image path for {split} row {number}")
+        with Image.open(Path(root) / name) as source:
+            images.append(data_transforms(source.convert("RGB")))
+    if not images:
+        raise ValueError("Image preprocessing requires source images")
+    output_path = Path(root) / f"f_{split}_loader.pkl"
+    save_features(output_path, torch.stack(images), pkl_path, view="mae")
 
 if __name__ == '__main__':
     for split_name in ['train', 'val', 'test']:
-        try:
-            process_split(split_name)
-        except Exception as e:
-            print(f"[ERROR] Failed to process split '{split_name}': {e}")
-    print("Image dimension fix complete! Real image features ready!")
+        process_split(split_name)
 
 # Author: Weiliang Zhu; Other main author: Yaming Lv
 # Email: wlzchina05@gmail.com

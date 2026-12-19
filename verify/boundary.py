@@ -365,17 +365,60 @@ class FeatureTests(unittest.TestCase):
                     self.assertEqual(loader.data.index.tolist(), indices)
                     self.assertEqual(loader.data.loc[1, 'content'], '')
 
-    def test_clip_fallback_uses_the_tokenizers_context_length(self):
+    def test_clip_retry_preserves_the_original_text_and_context_length(self):
+        def tokenize(texts):
+            if len(texts) > 1:
+                raise ValueError('batch rejected')
+            return torch.full((1, 52), len(texts[0]), dtype=torch.long)
+        tokens = clip_tokens(['valid', 'original'], tokenize)
+        self.assertEqual(tuple(tokens.shape), (2, 52))
+        self.assertEqual(tokens[:, 0].tolist(), [5, 8])
+
+    def test_tokenization_never_substitutes_a_blank_string(self):
         def tokenize(texts):
             if 'broken' in texts:
                 raise ValueError('invalid text')
             return torch.ones(len(texts), 52, dtype=torch.long)
-        tokens = clip_tokens(['valid', 'broken'], tokenize)
-        self.assertEqual(tuple(tokens.shape), (2, 52))
+        with self.assertRaisesRegex(ValueError, 'source text'):
+            clip_tokens(['valid', 'broken'], tokenize)
 
-    def test_failed_fallback_tokenization_is_reported_cleanly(self):
-        with self.assertRaisesRegex(ValueError, 'fallback text'):
-            clip_tokens(['broken'], lambda texts: (_ for _ in ()).throw(ValueError('tokenizer failure')))
+    def test_missing_or_damaged_images_cannot_generate_cached_training_rows(self):
+        from utils.extract import encode_split
+        with workspace() as root, patch('utils.extract.tqdm', side_effect=lambda rows, **kwargs: rows):
+            metadata = root / 'train.csv'
+            metadata.write_text('image_path,label\nmissing.jpg,0\n', encoding='utf-8')
+            with self.assertRaisesRegex(FileNotFoundError, 'train row 1'):
+                encode_split('train', Mock(), Mock(), root=root)
+            (root / 'missing.jpg').write_bytes(b'invalid')
+            with self.assertRaisesRegex(ValueError, 'train row 1'):
+                encode_split('train', Mock(), Mock(), root=root)
+            self.assertFalse(list(root.glob('*.pkl')))
+
+    def test_legacy_image_cache_requires_source_reprocessing(self):
+        with workspace() as root:
+            cache = root / 'images.pkl'
+            cache.write_bytes(pickle.dumps({'version': 1}))
+            with self.assertRaisesRegex(ValueError, 'Rebuild'):
+                read_features(cache, [0], 1, require_binding=True)
+
+    def test_news_loader_uses_each_annotation_once_and_no_holdout_statistics(self):
+        from dataset import dataset
+        from PIL import Image
+        with workspace() as root:
+            for role in ('train', 'test'):
+                (root / ('gossip_' + role + '.csv')).write_text('image_id,label,text\n0001,0,item\n', encoding='utf-8')
+                directory = root / ('gossip_' + role)
+                directory.mkdir()
+                Image.new('RGB', (2, 2)).save(directory / '0001.png')
+            with self.assertRaisesRegex(ValueError, 'once'):
+                dataset(root, Mock(), Mock(), duplicate_fake_times=1)
+            self.assertEqual(len(dataset(root, Mock(), Mock())), 1)
+            heldout = dataset(root, Mock(), Mock(), is_train=False)
+            self.assertIsNone(heldout.thresh)
+            self.assertIsNone(heldout.pos_weight)
+            (root / 'gossip_test' / '0001.png').write_bytes(b'invalid')
+            with self.assertRaises(OSError):
+                heldout[0]
 
     def test_invalid_token_matrices_are_rejected(self):
         for tokens in (torch.zeros(1, 52), torch.zeros(2, 52, dtype=torch.long), torch.full((1, 52), -1, dtype=torch.long)):

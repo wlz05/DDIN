@@ -23,7 +23,9 @@ def encode_split(split, clip_preprocess, mae_transform, root='FineFake', dataset
         raise ValueError('Unknown dataset, split, or preprocessing view')
     filename = split + ('_datasets.xlsx' if dataset == 'weibo21' else '_origin.csv' if dataset == 'weibo' else '.csv')
     metadata = base / filename
-    frame = pd.read_excel(metadata) if dataset == 'weibo21' else pd.read_csv(metadata)
+    column = 'image_path' if dataset == 'finefake' else 'image_id' if dataset == 'weibo' else 'image'
+    reader = pd.read_excel if dataset == 'weibo21' else pd.read_csv
+    frame = reader(metadata, dtype={column: str})
     if frame.empty:
         raise ValueError('Image preprocessing requires a nonempty split')
     images = {}
@@ -33,36 +35,33 @@ def encode_split(split, clip_preprocess, mae_transform, root='FineFake', dataset
                 if path.is_file():
                     images.setdefault(path.stem, path)
     streams = {name: [] for name in ('mae', 'clip') if view in (name, 'both')}
-    missing = 0
-    column = 'image_path' if dataset == 'finefake' else 'image_id' if dataset == 'weibo' else 'image'
     if column not in frame:
         raise ValueError('Image annotations require ' + column)
     # Keep exactly one transformed image per annotation row.
-    for value in tqdm(frame[column], desc=split):
-        photo = None
+    for number, value in enumerate(tqdm(frame[column], desc=split), 1):
+        path = None
         if isinstance(value, str) and value.strip():
             if dataset == 'finefake':
-                if value.startswith(("/", "\\")) or ntpath.isabs(value) or ntpath.splitdrive(value)[0]:
+                value = value.strip().replace('\\', '/')
+                if value.startswith(('/', '~/')) or ntpath.splitdrive(value)[0] or '..' in Path(value).parts:
                     raise ValueError('Image annotation paths must be relative')
                 path = base / value
             else:
                 path = next((images[key] for part in value.split('|') if (key := Path(part.strip()).stem) in images), None)
-            if path is not None and path.is_file():
-                try:
-                    with Image.open(path) as source:
-                        photo = source.convert('RGB')
-                except (OSError, ValueError):
-                    pass
-        if photo is None:
-            missing += 1
-            photo = Image.new('RGB', (224, 224), (0, 0, 0))
+        if path is None or not path.is_file():
+            raise FileNotFoundError(f'Missing image for {split} row {number}')
+        try:
+            with Image.open(path) as source:
+                photo = source.convert('RGB')
+        except (OSError, ValueError) as error:
+            raise ValueError(f'Unreadable image for {split} row {number}') from error
         for name, stream in streams.items():
             stream.append((mae_transform if name == 'mae' else clip_preprocess)(photo))
     prefix = 'f_' if dataset == 'finefake' else ''
     for name, stream in streams.items():
         suffix = '_loader.pkl' if name == 'mae' else '_clip.pkl' if dataset == 'finefake' else '_clip_loader.pkl'
         save_features(base / (prefix + split + suffix), torch.stack(stream), metadata, view=name)
-    print(split + ': ' + str(len(frame)) + ' rows; ' + str(missing) + ' placeholder images')
+    print(f'{split}: {len(frame)} source images')
 
 def main(dataset=None, view='both'):
     from torchvision import transforms

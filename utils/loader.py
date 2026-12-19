@@ -10,9 +10,7 @@ from transformers import BertTokenizer
 import torch
 from torchvision import datasets, models, transforms
 import os
-from PIL import Image, ImageFile
-
-ImageFile.LOAD_TRUNCATED_IMAGES = True
+from PIL import Image
 
 def read_image():
     image_list = {}
@@ -29,15 +27,12 @@ def read_image():
             print(f"[WARNING] Image directory not found: {path}, skipping...")
             continue
 
-        for i, filename in enumerate(os.listdir(path)):
-            try:
-                im = Image.open(path + filename).convert('RGB')
-                im = data_transforms(im)
-                image_list[filename.split('/')[-1].split(".")[0].lower()] = im
-            except Exception as e:
-                print(f"[WARNING] Corrupted image: {path}{filename}, using black placeholder. Error: {e}")
-                placeholder = torch.zeros(3, 224, 224)
-                image_list[filename.split('/')[-1].split(".")[0].lower()] = placeholder
+        for filename in sorted(os.listdir(path)):
+            full_path = os.path.join(path, filename)
+            if not os.path.isfile(full_path):
+                continue
+            with Image.open(full_path) as source:
+                image_list[os.path.splitext(filename)[0].lower()] = data_transforms(source.convert("RGB"))
 
     print(f"[INFO] Loaded {len(image_list)} images total")
     return image_list
@@ -125,11 +120,7 @@ class bert_data():
             raise KeyError(f"[ERROR] Missing required columns in {path}: {missing_cols}")
 
         original_len = len(self.data)
-        self.data = self.data.dropna(subset=['content'])
         self.data['content'] = self.data['content'].fillna('').astype(str)
-        if len(self.data) < original_len:
-            print(f"[INFO] Dropped {original_len - len(self.data)} rows with missing content in {path}")
-
         if len(self.data) == 0:
             raise ValueError(f"[ERROR] No valid data after filtering in {path}")
 

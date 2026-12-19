@@ -1,18 +1,17 @@
 # -*- coding: utf-8 -*-
 # DDIN: Domain-aware Disentangled Interaction Network for Multimodal Fake News Detection (accepted by WISE 2026)
 
-import random
 import torch
 import torch.utils.data as data
-from PIL import Image, ImageFile
+from PIL import Image
+import ntpath
+from pathlib import Path
 import os
 import pandas as pd
-import numpy as np
 import torchvision.transforms as transforms
 import logging
-from transformers import BertTokenizer, CLIPProcessor
+from utils.features import binary_labels
 
-ImageFile.LOAD_TRUNCATED_IMAGES = True
 logger = logging.getLogger(__name__)
 
 class dataset(data.Dataset):
@@ -32,21 +31,18 @@ class dataset(data.Dataset):
     ):
         self.bert_tokenizer = bert_tokenizer_instance
         self.clip_processor = clip_processor_instance
-        if self.bert_tokenizer is None:
-             logger.warning("BERT tokenizer instance is None.")
-        if self.clip_processor is None:
-             logger.warning("CLIP processor instance is None.")
-
-        self.duplicate_fake_times = duplicate_fake_times
+        if duplicate_fake_times != 0 or data_augment:
+            raise ValueError("Each source annotation must be used once without data expansion")
+        if self.bert_tokenizer is None or self.clip_processor is None:
+            raise ValueError("Both text and image processors are required")
+        if not isinstance(is_train, bool):
+            raise ValueError("Expected a training or test role")
+        if ntpath.isabs(str(root_path)) or ntpath.splitdrive(str(root_path))[0] or str(root_path).startswith("~/"):
+            raise ValueError("Dataset root must be relative")
         self.dataset_name = dataset_name.lower()
-        assert (
-            self.dataset_name == "politi" or self.dataset_name == "gossip"
-        ), "Error! Only 'gossip' or 'politi' are supported!"
-        super(dataset, self).__init__()
-
-        logger.info(f"dataset init: dataset_name='{self.dataset_name}', is_train={is_train}")
-        logger.info(f"Duplicate fake (label=0) samples: {self.duplicate_fake_times}")
-
+        if self.dataset_name not in ("politi", "gossip"):
+            raise ValueError("Expected politi or gossip")
+        super().__init__()
         self.is_train = is_train
         self.root_path = root_path
         self.image_size = image_size
@@ -68,7 +64,7 @@ class dataset(data.Dataset):
 
         logger.info(f"Loading data from CSV: {csv_path}")
         try:
-            data_df = pd.read_csv(csv_path)
+            data_df = pd.read_csv(csv_path, dtype={'image_id': str, 'image': str})
             potential_text_cols = ['content', 'text', 'post_text']
             fill_dict = {col: '' for col in potential_text_cols if col in data_df.columns}
             data_df.fillna(fill_dict, inplace=True)
@@ -92,27 +88,16 @@ class dataset(data.Dataset):
         label_col = 'label'
         if label_col not in data_df.columns: raise ValueError(f"CSV {csv_path} missing label column.")
 
-        fake_news_num = 0
-        real_news_num = 0
-        valid_labels_count = 0
-        if label_col in data_df.columns:
-             for label_val in data_df[label_col]:
-                 try:
-                     label_int = int(label_val)
-                     if label_int == 0: fake_news_num += 1
-                     elif label_int == 1: real_news_num += 1
-                     else: continue
-                     valid_labels_count += 1
-                 except (ValueError, TypeError): pass
-        if valid_labels_count == 0: raise ValueError("Dataset has no valid labels.")
+        labels = binary_labels(data_df[label_col].to_numpy())
+        if not len(labels):
+            raise ValueError("Dataset is empty")
+        self.pos_weight, self.thresh = None, None
+        if self.is_train:
+            real_news_num = int(labels.sum())
+            fake_news_num = len(labels) - real_news_num
+            self.pos_weight = torch.tensor(fake_news_num / real_news_num if real_news_num else 1.0)
+            self.thresh = real_news_num / len(labels)
 
-        if real_news_num == 0: self.pos_weight = torch.tensor(1.0); logger.warning("No real news samples (label=1). pos_weight set to 1.0.")
-        else: self.pos_weight = torch.tensor(fake_news_num / real_news_num)
-        self.thresh = real_news_num / valid_labels_count if valid_labels_count > 0 else 0.5
-        logger.info(f"Valid labels: {valid_labels_count}, Fake (label=0): {fake_news_num}, Real (label=1): {real_news_num}")
-        logger.info(f"Computed pos_weight (fake/real): {self.pos_weight:.4f}, thresh (real ratio): {self.thresh:.4f}")
-
-        skipped_num = 0
         image_folder_name = f"{self.dataset_name}_{'train' if self.is_train else 'test'}"
         image_base_dir = os.path.join(dataset_folder_path, image_folder_name)
         if not os.path.isdir(image_base_dir): raise FileNotFoundError(f"Expected image directory not found: {image_base_dir}")
@@ -124,13 +109,17 @@ class dataset(data.Dataset):
         elif 'domain' in data_df.columns:
             category_col = 'domain'
 
-        for idx, row in data_df.iterrows():
-            try: label = int(row[label_col]); assert label in [0, 1]
-            except: skipped_num += 1; continue
-            image_id = str(row[image_id_col]); content = str(row[content_col])
-            potential_image_paths = [ os.path.join(image_base_dir, f"{image_id}{ext}") for ext in ['', '.jpg', '.png', '.jpeg']]
-            full_image_path = next((p for p in potential_image_paths if os.path.exists(p) and os.path.isfile(p)), None)
-            if full_image_path is None: skipped_num += 1; continue
+        for index, (_, row) in enumerate(data_df.iterrows()):
+            label = int(labels[index])
+            image_id = str(row[image_id_col]).strip().replace('\\', '/')
+            if (pd.isna(row[image_id_col]) or not image_id or image_id.startswith(('/', '~/'))
+                    or ntpath.splitdrive(image_id)[0] or '..' in Path(image_id).parts):
+                raise ValueError(f"Invalid relative image identifier at row {index + 1}")
+            content = str(row[content_col])
+            candidates = [Path(image_base_dir) / (image_id + ext) for ext in ('', '.jpg', '.png', '.jpeg')]
+            full_image_path = next((path for path in candidates if path.is_file()), None)
+            if full_image_path is None:
+                raise FileNotFoundError(f"Missing source image at row {index + 1}")
             if category_col and category_dict:
                 cat_str = str(row[category_col])
                 category_val = category_dict.get(cat_str, 0)
@@ -138,11 +127,6 @@ class dataset(data.Dataset):
                 category_val = 0
             record = {"image_path": full_image_path, "label": label, "content": content, "category": category_val}
             self.label_dict.append(record)
-            if record["label"] == 0 and self.is_train and self.duplicate_fake_times > 0:  # duplicate Fake (label=0)
-                for _ in range(self.duplicate_fake_times): self.label_dict.append(record)
-        if skipped_num > 0: logger.warning(f"Skipped {skipped_num} samples due to missing images or invalid labels")
-        logger.info(f"Final dataset size (including duplicates): {len(self.label_dict)}")
-        if not self.label_dict: raise ValueError("Dataset is empty.")
 
         self.mae_transform = transforms.Compose([
             transforms.Resize((self.image_size, self.image_size)),
@@ -156,39 +140,18 @@ class dataset(data.Dataset):
         label = record["label"]
         category = record["category"]
 
-        try: img_pil = Image.open(image_path).convert('RGB')
-        except Exception as e: logger.warning(f"Failed to load image {image_path}: {e}, using black placeholder."); img_pil = Image.new('RGB', (self.image_size, self.image_size), (0, 0, 0))
-
-        try: img_mae = self.mae_transform(img_pil)
-        except Exception as e: logger.warning(f"MAE transform failed for {image_path}: {e}, using zeros"); img_mae = torch.zeros((3, self.image_size, self.image_size))
-
-        clip_pixel_values = None; clip_default_size = 224
-        if self.clip_processor and hasattr(self.clip_processor, 'image_processor'):
-            try:
-                clip_h = self.clip_processor.image_processor.size.get('height', clip_default_size)
-                clip_w = self.clip_processor.image_processor.size.get('width', clip_default_size)
-                clip_processed = self.clip_processor(images=img_pil, return_tensors="pt")
-                clip_pixel_values = clip_processed['pixel_values'].squeeze(0)
-            except Exception as e: logger.warning(f"CLIP image processing failed for {image_path}: {e}, using zeros"); clip_h = self.clip_processor.image_processor.size.get('height', clip_default_size); clip_w = self.clip_processor.image_processor.size.get('width', clip_default_size); clip_pixel_values = torch.zeros((3, clip_h, clip_w))
-        else: clip_pixel_values = torch.zeros((3, clip_default_size, clip_default_size))
-
-        bert_input_ids, bert_attention_mask = None, None
-        if self.bert_tokenizer:
-            try:
-                bert_tokenized = self.bert_tokenizer(content, padding='max_length', truncation=True, max_length=self.bert_max_len, return_tensors="pt")
-                bert_input_ids = bert_tokenized['input_ids'].squeeze(0)
-                bert_attention_mask = bert_tokenized['attention_mask'].squeeze(0)
-            except Exception as e: logger.warning(f"BERT text processing failed: {e}, using zeros")
-        if bert_input_ids is None: bert_input_ids = torch.zeros(self.bert_max_len, dtype=torch.long); bert_attention_mask = torch.zeros(self.bert_max_len, dtype=torch.long)
-
-        clip_input_ids, clip_attention_mask = None, None
-        if self.clip_processor:
-            try:
-                clip_text_processed = self.clip_processor(text=content, return_tensors="pt", padding='max_length', truncation=True, max_length=self.clip_max_len)
-                clip_input_ids = clip_text_processed['input_ids'].squeeze(0)
-                clip_attention_mask = clip_text_processed['attention_mask'].squeeze(0)
-            except Exception as e: logger.warning(f"CLIP text processing failed: {e}, using zeros")
-        if clip_input_ids is None: clip_input_ids = torch.zeros(self.clip_max_len, dtype=torch.long); clip_attention_mask = torch.zeros(self.clip_max_len, dtype=torch.long)
+        with Image.open(image_path) as source:
+            img_pil = source.convert("RGB")
+        img_mae = self.mae_transform(img_pil)
+        clip_pixel_values = self.clip_processor(images=img_pil, return_tensors="pt")["pixel_values"].squeeze(0)
+        bert = self.bert_tokenizer(content, padding="max_length", truncation=True,
+                                   max_length=self.bert_max_len, return_tensors="pt")
+        bert_input_ids = bert["input_ids"].squeeze(0)
+        bert_attention_mask = bert["attention_mask"].squeeze(0)
+        clip = self.clip_processor(text=content, return_tensors="pt", padding="max_length",
+                                   truncation=True, max_length=self.clip_max_len)
+        clip_input_ids = clip["input_ids"].squeeze(0)
+        clip_attention_mask = clip["attention_mask"].squeeze(0)
 
         item = {'content': bert_input_ids,'content_masks': bert_attention_mask,'image': img_mae,'clip_image': clip_pixel_values,'clip_text': clip_input_ids,'clip_attention_mask': clip_attention_mask,'label': torch.tensor(label, dtype=torch.float),'category': torch.tensor(category, dtype=torch.long)}
         return item

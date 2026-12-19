@@ -31,7 +31,7 @@ def save_features(path, values, metadata, view=None):
         raise ValueError('Feature output must be relative and differ from its metadata')
     if view not in (None, 'mae', 'clip'):
         raise ValueError('Unknown image cache view')
-    payload = {'version': 1, 'metadata_hash': metadata_hash(metadata), 'view': view, 'images': values}
+    payload = {'version': 2, 'metadata_hash': metadata_hash(metadata), 'view': view, 'images': values}
     target.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(prefix='.features-', dir=target.parent)
     try:
@@ -53,12 +53,8 @@ def clip_tokens(texts, tokenizer):
         for text in texts:
             try:
                 rows.append(tokenizer([str(text)])[0])
-            except Exception:
-                try:
-                    # Keep the tokenizer's actual context length for fallback text.
-                    rows.append(tokenizer([' '])[0])
-                except Exception as error:
-                    raise ValueError('CLIP tokenization failed for both input and fallback text') from error
+            except Exception as error:
+                raise ValueError('CLIP tokenization failed for source text') from error
         try:
             tokens = torch.stack(rows)
         except (TypeError, RuntimeError) as error:
@@ -81,7 +77,9 @@ def read_features(path, indices, total_rows, metadata=None, require_binding=Fals
     except (OSError, pickle.UnpicklingError, EOFError, ValueError, RuntimeError, AttributeError) as error:
         raise ValueError('Cannot read image features: ' + str(path)) from error
     if isinstance(values, dict):
-        if type(values.get('version')) is not int or values['version'] != 1 or metadata is None or values.get('metadata_hash') != metadata_hash(metadata):
+        if type(values.get('version')) is not int or values['version'] != 2:
+            raise ValueError("Rebuild the image cache from the complete source images")
+        if metadata is None or values.get('metadata_hash') != metadata_hash(metadata):
             raise ValueError('Image cache belongs to different split metadata; rebuild the cache')
         if view is not None and values.get('view') != view:
             raise ValueError('Image cache view differs from the requested preprocessing; rebuild the cache')
