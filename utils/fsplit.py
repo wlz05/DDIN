@@ -12,9 +12,7 @@ if __package__:
 else:
     from partition import paper_split, SOURCE_COLUMNS
 
-SEED = 3407
-
-def prepare(root='FineFake', seed=SEED):
+def reference(root='FineFake', seed=None):
     base = Path(root)
     if base.is_absolute() or str(root).startswith(("/", "\\")) or ntpath.isabs(str(root)) or ntpath.splitdrive(str(root))[0]:
         raise ValueError('FineFake root must be relative')
@@ -29,23 +27,35 @@ def prepare(root='FineFake', seed=SEED):
         frame['category'] = frame['topic'] if 'topic' in frame else 'Uncategorized'
     splits = paper_split(frame, seed=seed, image_root=base)
     columns = [name for name in ('text', 'image_path', 'label', 'category', 'platform', 'date', *SOURCE_COLUMNS) if name in frame]
+    columns.extend(['source_ordinal', 'split', 'split_seed'])
+    return {name: part[columns] for name, part in splits.items()}
+
+def prepare(root='FineFake', seed=None):
+    splits = reference(root, seed)
+    base = Path(root)
     # Validate every split before staging any output file.
     with tempfile.TemporaryDirectory(prefix='.split-', dir=base) as directory:
         staged = Path(directory)
         for name, subset in splits.items():
-            subset[columns].to_csv(staged / (name + '.csv'), index=False)
+            subset.to_csv(staged / (name + '.csv'), index=False)
         for name in splits:
+            target = base / (name + '.csv')
+            if target.exists() and target.read_bytes() != (staged / target.name).read_bytes():
+                raise FileExistsError('Refusing to overwrite an existing partition: ' + str(target))
+        for name in splits:
+            if (base / (name + '.csv')).exists():
+                continue
             os.replace(staged / (name + '.csv'), base / (name + '.csv'))
     return splits
 
 def main():
     parser = argparse.ArgumentParser(description='Build FineFake paper-protocol splits')
     parser.add_argument('--root', default='FineFake')
-    parser.add_argument('--seed', type=int, default=SEED)
+    parser.add_argument('--seed', type=int, help='Fixed reproduction seed for an unpartitioned source only')
     args = parser.parse_args()
     splits = prepare(args.root, args.seed)
     total = sum(len(frame) for frame in splits.values())
-    print('FineFake classification split: 0.6/0.2/0.2; seed: ' + str(args.seed))
+    print('Released FineFake membership' if args.seed is None else 'FineFake paper ratio 6:2:2, local seed ' + str(args.seed))
     for name, frame in splits.items():
         print(name + ': ' + str(len(frame)) + ' rows (' + format(len(frame) / total, '.1%') + ')')
     print('Rebuild per-split image caches with python utils/extract.py before training.')

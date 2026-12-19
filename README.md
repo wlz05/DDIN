@@ -1,6 +1,6 @@
 # DDIN: Domain-aware Disentangled Interaction Network for Multimodal Fake News Detection
 
-**DDIN** detects multimodal fake news through domain-aware disentanglement and interaction between text and image features. DDIN is accepted by [WISE 2026](https://conferences.sigappfr.org/wise2026/) (Research Paper).
+**DDIN** detects multimodal fake news through domain-aware disentanglement and interaction between text and image features. DDIN is accepted by WISE 2026 (Research Paper).
 
 Designed for fake news detection on multiple multimodal datasets including Weibo (9 domains), Weibo21 (9 domains), and FineFake (7 domains).
 
@@ -58,97 +58,6 @@ block-beta
 - **Domain-Adaptive Weighting**: Dynamically adjusts the importance of different inconsistency signals based on the news domain across up to nine domain categories, depending on the dataset.
 - **Multi-Scale Semantic Projection**: Employs multiple parallel projection channels to capture polysemous semantic correspondences between text and images.
 
-The diagram follows the main classifier in [model/net.py](model/net.py). The separate `Gossip` driver implements shared and domain-specific experts in [model/gossip.py](model/gossip.py).
-
----
-
-## Project Structure
-
-```
-DDIN/
-├── model/
-│   ├── net.py                 # DDIN core model (BERT+MAE+CLIP) + Trainer (FGM, EMA, warmup-cosine)
-│   ├── training.py            # Training state restoration, scheduling, and atomic checkpoints
-│   ├── layers.py              # Base layers (MLP families, Attention, cnn_extractor, FocalLoss, SupConLoss, classifier)
-│   ├── clip.py                # CLIP-based MoE domain model variant (MultiDomainPLEFENDModel + Trainer)
-│   ├── raw.py                 # Raw DDIN model variant (domain-specific MoE experts, AdaIN)
-│   ├── social.py              # Weibo21 domain model variant (same architecture as raw.py, different hyperparams)
-│   ├── gossip.py              # FineFake/GossipCop PLE-FEND model (single-domain MoE with CLIP)
-│   ├── domain.py              # Multi-domain PLE-FEND model variant (full-domain MoE)
-│   ├── weibo.py               # Weibo domain model variant (manipulation classifier, gate/expert routing)
-│   ├── bert.py                # BERT-only fake news detection baseline (BertFNModel + Trainer)
-│   ├── pivot.py               # Session-based recommendation model (HypergraphConv + price/category Transformer)
-│   └── test.py                # Quick smoke-test script (import-safe, no module-level execution)
-├── cnn/
-│   ├── resnet.py              # ResNet (18/34/50/101/152) with optional SRM (BayarConv) for forensic analysis
-│   ├── vgg.py                 # VGG-16 / VGG-19
-│   ├── efficient.py           # EfficientNet-style (MBConv + SqueezeExcitation + StochasticDepth)
-│   ├── inception.py           # GoogLeNet / InceptionNet with optional SRM
-│   ├── lenet.py               # LeNet-5
-│   ├── unet.py                # U-Net / SuperResModel (diffusion backbone)
-│   ├── nn.py                  # Shared network modules (SiLU, GroupNorm32, EMA, checkpoint)
-│   └── precision.py           # Mixed-precision conversion utils (fp16↔fp32, master param sync)
-├── utils/
-│   ├── loader.py              # Generic data loader (Weibo CSV → TensorDataset)
-│   ├── clipld.py              # Weibo CLIP-MAE data loader (text + image pkls)
-│   ├── social.py              # Weibo21 CLIP-MAE data loader (xlsx → TensorDataset)
-│   ├── fld.py                 # FineFake CLIP-MAE data loader (CSV → TensorDataset)
-│   ├── utils.py               # Metrics (AUC, precision/recall/F1), Recorder, clipdata2gpu, data2gpu
-│   ├── features.py            # Binary labels, bound image caches, and CLIP token fallback
-│   ├── cache.py               # Relative model download caches
-│   ├── partition.py           # Connected sample groups and partition verification
-│   ├── extract.py             # Per-split MAE/CLIP preprocessing for all three datasets
-│   ├── fsplit.py              # FineFake stratified classification split (6:2:2)
-│   ├── audit.py               # Partition verification for all three datasets
-│   ├── fiximg.py              # Legacy image pkl fix utility (superseded by extract.py)
-│   ├── datasets.py            # Dataset transforms (timm-based train/val augmentation)
-│   ├── crop.py                # RandomResizedCrop + padding for MAE patching
-│   ├── lars.py                # LARS optimizer with trust-coefficient scaling
-│   ├── decay.py               # Weight-decay parameter grouping (exclude norm/bias)
-│   ├── sched.py               # Cosine LR scheduler with linear warmup
-│   ├── misc.py                # Distributed training utils, SmoothedValue, MetricLogger, NativeScaler
-│   └── pos.py                 # Positional encoding (sinusoidal + learnable, 1D/2D)
-├── verify/
-│   └── boundary.py            # Metrics, training, image caches, and CLI regression tests
-├── data/                      # Weibo dataset (CSV + generated pkls)
-│   ├── train_origin.csv
-│   ├── val_origin.csv
-│   ├── test_origin.csv
-│   ├── nonrumor_images/
-│   └── rumor_images/
-├── weibo21/                   # Weibo21 dataset (Excel + images + generated pkls)
-│   ├── train_datasets.xlsx
-│   ├── val_datasets.xlsx
-│   ├── test_datasets.xlsx
-│   ├── nonrumor_images/
-│   └── rumor_images/
-├── FineFake/                  # FineFake dataset
-│   ├── FineFake.pkl
-│   ├── train.csv / val.csv / test.csv
-│   ├── f_{train,val,test}_loader.pkl
-│   └── f_{train,val,test}_clip.pkl
-├── social/                    # Weibo21 data preparation utilities
-│   ├── data.py                # Image download + text preprocessing
-│   ├── download.py            # Batch image download script
-│   ├── probe.py               # Data statistics probe
-│   └── config.py              # Text cleaning (emoji removal, fullwidth→halfwidth)
-├── main.py                    # Entry point (argparse + config build)
-├── run.py                     # Training dispatch (3 datasets, DDIN + Gossip model selection, loader routing)
-├── mae.py                     # MAE ViT model (base/large/huge variants, encoder/decoder)
-├── dataset.py                 # FineFake/GossipCop dataset class (pos_weight logging)
-├── feature.py                 # t-SNE feature visualization (requires trained model weights)
-├── preproc.py                 # Weibo MAE image preprocessing → data/
-├── clipprep.py                # Weibo CLIP image preprocessing → data/
-├── prepare.py                 # Weibo21 MAE image preprocessing → weibo21/
-├── encode.py                  # Weibo21 CLIP image preprocessing → weibo21/
-├── split.py                   # Reasoning column split utility (parses "1)\2)\3)" annotations)
-├── probe.py                   # Model probe for shape verification
-├── requirements.txt           # Python dependencies
-└── .gitignore
-```
-
----
-
 ## Requirements
 
 | Dependency | Version |
@@ -184,66 +93,9 @@ python -m pip install -r requirements.txt
 
 If you already have the checkout, enter its root and run only the installation command. All remaining commands use paths relative to that root.
 
-Key dependencies:
+## Model inputs
 
-- `torch==2.1.0` — Deep learning framework
-- `transformers` — Pre-trained models (BERT, RoBERTa)
-- `cn_clip` — Chinese CLIP model (Weibo/Weibo21 global features)
-- `openai/CLIP` (`git+https://github.com/openai/CLIP.git`) — OpenAI CLIP model (FineFake)
-- `open_clip_torch` — OpenCLIP model loading (Gossip model variant)
-- `timm` — Vision Transformer and model components
-- `positional_encodings` — Positional encoding utilities
-- `scikit-learn` — Metrics and t-SNE visualization
-- `matplotlib`, `seaborn` — Visualization (feature.py)
-- `pandas`, `openpyxl` — Data processing (CSV + Excel)
-
----
-
-## Reproducibility
-
-Experiments use a **single NVIDIA GeForce RTX 4090**. The launcher uses random seeds and runs them sequentially by default. Use `--seed` to set the run seed or `--seeds` to provide a custom list. Each command selects its GPU through `--gpu`.
-
-Dataset partitions remain fixed across training runs. FineFake uses a fixed partition seed.
-
-```bash
-python -B main.py --dataset weibo21 --gpu 0
-```
-
-Each seed trains independently, selects its checkpoint on validation, and evaluates that checkpoint on the complete test partition. Checkpoints and `result.json` use `./param_model/seed<seed>/<model_name>/`; `./param_model/summary.json` retains each seed's metrics in `byseed` and their equally weighted arithmetic means in `metrics[metric].mean`. `sample_std` reports the sample standard deviation across seeds. Predictions are not pooled or ensembled before metric calculation. A missing seed aborts the summary; a metric undefined for any seed has an undefined mean. Annotation hashes must stay identical across seeds. A custom `--save_param_dir` changes the common output root.
-
-Every seed supplies the same metric paths with finite numeric values or explicit `null`. Missing fields, ambiguous flattened names, empty mappings, Boolean values and numeric strings stop aggregation. An explicit `null`, such as AUC for a single-class subset, preserves the metric and records its undefined seeds without averaging the remaining values.
-
-## Pretrained Models
-
-The following pretrained models are required before training:
-
-### 1. Chinese BERT (RoBERTa-wwm-ext-base)
-
-```bash
-mkdir -p ./pretrained_model/chinese_roberta_wwm_base_ext_pytorch/
-# Download from HuggingFace: hfl/chinese-roberta-wwm-ext-base
-```
-
-### 2. MAE Pretrained Weights
-
-```bash
-mkdir -p ./model_weights/
-# Download MAE ViT-Base pretrained weights
-# Place at: ./model_weights/mae_pretrain_vit_base.pth
-```
-
-### 3. Chinese CLIP Model
-
-```bash
-mkdir -p ./model_weights/clip_cn/
-# cn_clip will auto-download on first use, or specify the path manually
-```
-
-The training entry point supports BERT tokenization only (`--emb_type bert`); separate word-vector files are not required.
-
-Model downloads use `./model_weights/huggingface` for Hugging Face assets, `./model_weights/clip_cn/` for Chinese-CLIP, and `./model_weights/checkpoints` for PyTorch checkpoints. Keep these directories with the project when moving an experiment to another machine. Model caches are excluded from Git.
-
----
+Place the Chinese RoBERTa tokenizer and weights in `./pretrained_model/chinese_roberta_wwm_base_ext_pytorch/`. Store the MAE checkpoint at `./model_weights/mae_pretrain_vit_base.pth` and cache the Chinese CLIP weights in `./model_weights/clip_cn/`.
 
 ## Quick Start
 
@@ -251,15 +103,20 @@ Model downloads use `./model_weights/huggingface` for Hugging Face assets, `./mo
 
 Place the released Weibo ID dictionaries under `data/` and the Weibo21 reference pickles under `weibo21/`. Prepare the annotations alongside them, then build and audit the image caches with these commands.
 
+For FineFake, keep the original table in `FineFake/FineFake.pkl`. When it includes a complete `split`, `partition` or `subset` column, run `python -B -m utils.fsplit --root FineFake`. For an unpartitioned table, set `PARTITION_SEED` once and run the following command to reproduce the 6:2:2 classification protocol. It stratifies by label and records the chosen split with each source row.
+
+```bash
+python -B -m utils.fsplit --root FineFake --seed "${PARTITION_SEED:?Set PARTITION_SEED}"
+```
+
+Prepare caches for the datasets in use. The audit checks their annotations and membership before training.
+
 ```bash
 python -B -m utils.extract --dataset weibo --root data
 python -B -m utils.extract --dataset weibo21 --root weibo21
-python -B -m utils.fsplit --root FineFake
 python -B -m utils.extract --dataset finefake --root FineFake
 python -B -m utils.audit
 ```
-
-The original `preproc.py`, `clipprep.py`, `prepare.py`, and `encode.py` entry points call the same preprocessing functions.
 
 ### Training
 
@@ -306,13 +163,13 @@ The AdamW weight decay is **0.01** in the training configuration. Text preparati
 
 | Dataset | Partition source | Prepared annotations |
 | --- | --- | --- |
-| [Weibo / EANN](https://github.com/yaqingwang/EANN-KDD18) | Released `train_id.pickle`, `validate_id.pickle`, and `test_id.pickle`; retain each post's assigned subset | `data/train_origin.csv`, `val_origin.csv`, `test_origin.csv` |
-| [Weibo21 / MDFEND](https://github.com/kennqiang/MDFEND-Weibo21) | Released `train.pkl`, `val.pkl`, and `test.pkl`; retain the released subset when preparing multimodal Excel annotations | `weibo21/train_datasets.xlsx`, `val_datasets.xlsx`, `test_datasets.xlsx` |
-| [FineFake](https://github.com/Accuser907/FineFake) | Stratified **6:2:2** classification split generated once with a fixed split seed | `FineFake/train.csv`, `val.csv`, `test.csv` |
+| Weibo | Released `train_id.pickle`, `validate_id.pickle`, and `test_id.pickle`; retain each post's assigned subset | `data/train_origin.csv`, `val_origin.csv`, `test_origin.csv` |
+| Weibo21 | Released `train.pkl`, `val.pkl`, and `test.pkl`; retain the released subset when preparing multimodal Excel annotations | `weibo21/train_datasets.xlsx`, `val_datasets.xlsx`, `test_datasets.xlsx` |
+| FineFake | Supplied membership or a fixed **6:2:2** classification reproduction | `FineFake/train.csv`, `val.csv`, `test.csv` |
 
 Use the released Weibo post IDs to assign partitions and retain `post_id` in the prepared CSVs. For Weibo21, use the three released partitions and filter the undetermined category. Prepare Weibo21 annotations from the corresponding released subset, retaining content and labels while mapping the nine named domains to the English category names below. Put the reference pickles in the dataset root, or select their directory with `--official_root`. Training compares the prepared rows with these references before initializing a backbone.
 
-`utils/fsplit.py` uses FineFake's 60/20/20 classification ratio and a fixed partition seed to assign rows to stratified partitions. Prepare the CSVs once and reuse them across training runs. Weibo and Weibo21 use **0 = real, 1 = fake**. FineFake uses **0 = fake, 1 = real**. [FineFake dataset description](https://arxiv.org/abs/2404.01336)
+The FineFake loader checks each export against the original table and its recorded assignment. In Weibo and Weibo21, 0 means real and 1 means fake. FineFake uses the reverse convention. Keep the same assignments throughout training and evaluation.
 
 FineFake preparation retains every input row, including missing or whitespace-only text, and preserves its label, source identifiers and original index during partitioning. Missing text becomes an empty string. The source pickle remains unchanged; the resulting CSVs retain the complete input membership for all training seeds.
 
@@ -340,61 +197,7 @@ After each epoch, evaluate the held-out `val` loader with gradients disabled. Se
 
 Reload the selected checkpoint, set evaluation mode, and process the complete `test` loader once. Report accuracy, macro precision, macro recall, macro-F1, ROC-AUC, and per-domain metrics from these predictions. Repeat the fixed partition workflow for each training run, then aggregate the test metrics.
 
-### Weibo (`data/`) — 9 domains
-
-Economy, Health, Military, Science, Politics, International, Education, Entertainment, Society
-
-```
-data/
-├── train_origin.csv
-├── val_origin.csv
-├── test_origin.csv
-├── nonrumor_images/
-├── rumor_images/
-├── train_loader.pkl
-├── val_loader.pkl
-├── test_loader.pkl
-├── train_clip_loader.pkl
-├── val_clip_loader.pkl
-└── test_clip_loader.pkl
-```
-
-### Weibo21 (`weibo21/`) — 9 domains
-
-Technology, Military, Education, Disaster, Politics, Healthcare, Finance, Entertainment, Society
-
-```
-weibo21/
-├── train_datasets.xlsx
-├── val_datasets.xlsx
-├── test_datasets.xlsx
-├── nonrumor_images/
-├── rumor_images/
-├── train_loader.pkl
-├── val_loader.pkl
-├── test_loader.pkl
-├── train_clip_loader.pkl
-├── val_clip_loader.pkl
-└── test_clip_loader.pkl
-```
-
-### FineFake (`FineFake/`) — 7 domains
-
-Politics, Entertainment, Business, Health, Society, Conflict, Uncategorized
-
-```
-FineFake/
-├── FineFake.pkl                    # Official full data (text + image_path + label + topic, no splits)
-├── train.csv                       # 60% train (fixed stratified partition)
-├── val.csv                         # 20% validation
-├── test.csv                        # 20% test
-├── f_train_loader.pkl              # MAE images [N,3,224,224] with split metadata hash
-├── f_val_loader.pkl
-├── f_test_loader.pkl
-├── f_train_clip.pkl                # CLIP images [N,3,224,224] with split metadata hash
-├── f_val_clip.pkl
-└── f_test_clip.pkl
-```
+The launcher saves per-run checkpoints and metric records under `./param_model/`. It aggregates metrics from the selected checkpoints only after all runs complete.
 
 ### Dataset Category Mapping
 
@@ -429,14 +232,9 @@ FineFake/
 python -B -m unittest verify.boundary verify.protocol -v
 ```
 
-The regression suite covers metrics, official partition references, fixed FineFake ratios, aligned image caches, preprocessing views, validation selection, checkpoint restoration, and the training-to-test sequence. Small tensor fixtures exercise the training loop without downloading pretrained backbones.
+The regression suite covers metrics, official partition references, fixed FineFake ratios, aligned image caches, preprocessing views, validation selection, checkpoint restoration, and the training-to-test sequence.
 
 Custom dataset roots use relative paths through `main.py --root_path`, `utils.fsplit --root`, and `utils.extract --root`.
-
-## Implementation References
-
-- [Supervised contrastive learning](https://arxiv.org/abs/2004.11362)
-- [Focal loss](https://arxiv.org/abs/1708.02002)
 
 ## License
 

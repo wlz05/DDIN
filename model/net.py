@@ -312,6 +312,8 @@ class Trainer():
         )
 
     def train(self, logger=None):
+        from model.training import check_loaders
+        check_loaders(self)
         if logger:
             logger.info('Start training...')
 

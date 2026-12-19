@@ -188,11 +188,36 @@ class ProtocolTests(unittest.TestCase):
 
     def test_finefake_ratio_and_membership_are_fixed_across_training_seeds(self):
         frame = pd.DataFrame({'text': ['article' + str(index) for index in range(100)], 'label': [index % 2 for index in range(100)]})
-        first = paper_split(frame)
-        second = paper_split(frame.sample(frac=1, random_state=42).sort_index())
+        with self.assertRaisesRegex(ValueError, 'fixed --seed'):
+            paper_split(frame)
+        first = paper_split(frame, seed=3407)
+        second = paper_split(frame.sample(frac=1, random_state=42).sort_index(), seed=3407)
         self.assertEqual([len(first[name]) for name in ('train', 'val', 'test')], [60, 20, 20])
         for name in first:
             self.assertEqual(first[name].index.tolist(), second[name].index.tolist())
+
+    def test_finefake_released_rows_and_recorded_membership_are_immutable(self):
+        from utils.fsplit import prepare
+        frame = pd.DataFrame({'text': ['a', 'b', 'c', 'd'], 'label': [0, 1, 0, 1],
+                              'split': ['test', 'train', 'validation', 'test']})
+        with workspace() as root:
+            frame.to_pickle(root / 'FineFake.pkl')
+            with self.assertRaisesRegex(ValueError, 'override'):
+                prepare(root, seed=42)
+            released = prepare(root)
+            self.assertEqual(released['test']['source_ordinal'].tolist(), [0, 3])
+            paths = {name: root / (name + '.csv') for name in released}
+            verify_files('finefake', paths, root)
+            released['test'].iloc[:1].to_csv(paths['test'], index=False)
+            with self.assertRaisesRegex(ValueError, 'differ'):
+                verify_files('finefake', paths, root)
+            with self.assertRaises(FileExistsError):
+                prepare(root)
+        frame['subset'] = 'train'
+        with self.assertRaisesRegex(ValueError, 'conflicting'):
+            paper_split(frame)
+        with self.assertRaisesRegex(ValueError, 'relative'):
+            paper_split(frame.drop(columns='subset').assign(image_path='../outside.png'))
 
     def test_weibo_checks_released_post_ids_for_every_partition(self):
         with workspace() as root:
@@ -304,6 +329,29 @@ class ProtocolTests(unittest.TestCase):
         trainer.save_param_dir, trainer.category_dict, trainer.metric_key_for_early_stop = str(root), {}, 'metric'
         trainer.test = validation
         return trainer
+
+    def test_holdout_loader_contract(self):
+        from model.training import check_loaders
+        trainer = SimpleNamespace(train_loader=[1], val_loader=[2], test_loader=[3], epoches=1)
+        check_loaders(trainer)
+        for bad in (trainer.train_loader, trainer.val_loader, None, []):
+            trainer.test_loader = bad
+            with self.assertRaises(ValueError):
+                check_loaders(trainer)
+        trainer.test_loader = [3]
+        trainer.epoches = 0
+        with self.assertRaises(ValueError):
+            check_loaders(trainer)
+
+    def test_only_validation_can_select_checkpoints(self):
+        for name in ('raw', 'social', 'domain', 'gossip', 'net', 'weibo', 'bert', 'clip'):
+            tree = ast.parse(Path('model', name + '.py').read_text(encoding='utf-8'))
+            cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'Trainer')
+            train = next(node for node in cls.body if isinstance(node, ast.FunctionDef) and node.name == 'train')
+            calls = [node for node in ast.walk(train) if isinstance(node, ast.Call) and ast.unparse(node.func) == 'self.test']
+            self.assertEqual(sorted(ast.unparse(node.args[0]) for node in calls), ['self.test_loader', 'self.val_loader'], name)
+            for loop in (node for node in ast.walk(train) if isinstance(node, (ast.For, ast.While))):
+                self.assertNotIn('self.test_loader', ast.unparse(loop), name)
 
     def test_gossip_backbone_load_failures_stop_construction(self):
         source = ast.parse(Path("model/gossip.py").read_text(encoding="utf-8"))

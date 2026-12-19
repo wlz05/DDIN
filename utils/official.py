@@ -3,6 +3,7 @@
 
 from collections import Counter
 import pickle
+from io import StringIO
 import ntpath
 from pathlib import Path
 import pandas as pd
@@ -11,10 +12,29 @@ from utils.partition import eligible_rows, normalized_text
 
 def verify_files(dataset, paths, source_root):
     root = Path(source_root)
-    if dataset not in ('weibo', 'weibo21'):
-        return {}
+    if dataset not in ('weibo', 'weibo21', 'finefake'):
+        raise ValueError('Unknown benchmark dataset')
     if root.is_absolute() or str(source_root).startswith(("/", "\\")) or ntpath.isabs(str(source_root)) or ntpath.splitdrive(str(source_root))[0]:
         raise ValueError('Official reference root must be relative')
+    if dataset == 'finefake' and set(paths) != {'train', 'val', 'test'}:
+        raise ValueError('Supply all three benchmark partitions')
+    for path in paths.values():
+        if ntpath.isabs(str(path)) or ntpath.splitdrive(str(path))[0] or str(path).startswith(('/', '\\', '~/')):
+            raise ValueError('Prepared dataset paths must be relative')
+    if dataset == 'finefake':
+        from utils.fsplit import reference
+        frames = {name: pd.read_csv(path, dtype=str, keep_default_na=False) for name, path in paths.items()}
+        seeds = {value for frame in frames.values() for value in frame.get('split_seed', ())}
+        if len(seeds) != 1:
+            raise ValueError('FineFake requires one recorded partition source across all three files')
+        seed = seeds.pop()
+        expected = reference(root, None if seed == 'released' else int(seed))
+        for name, part in expected.items():
+            original = pd.read_csv(StringIO(part.to_csv(index=False)), dtype=str, keep_default_na=False)
+            if not original.equals(frames[name]):
+                raise ValueError('FineFake rows differ from the recorded source partition: ' + name)
+        signature = metadata_hash(root / 'FineFake.pkl')
+        return dict.fromkeys(paths, signature)
     sources = {'train': 'train_id.pickle', 'val': 'validate_id.pickle', 'test': 'test_id.pickle'} if dataset == 'weibo' else {name: name + '.pkl' for name in paths}
     signatures = {}
     for name, value in paths.items():
@@ -39,6 +59,8 @@ def verify_files(dataset, paths, source_root):
             # Apply the upstream undetermined-category filter before matching all rows.
             reference = eligible_rows(reference, dataset)
             frame = eligible_rows(frame, dataset)
+            if any(not data['label'].isin([0, 1]).all() for data in (reference, frame)):
+                raise ValueError('MDFEND annotations require exact binary labels')
             allowed = Counter((normalized_text(text), int(label)) for text, label in zip(reference['content'], reference['label']))
             actual = Counter((normalized_text(text), int(label)) for text, label in zip(frame['content'], frame['label']))
             if actual != allowed:

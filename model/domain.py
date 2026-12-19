@@ -697,13 +697,16 @@ class Trainer():
             logger.warning("CUDA not available/requested. Model on CPU.")
 
     def train(self):
+        from model.training import check_loaders, save_state
+        check_loaders(self)
         loss_fn = torch.nn.BCEWithLogitsLoss()
 
         optimizer = torch.optim.AdamW(filter(lambda p: p.requires_grad, self.model.parameters()), lr=self.lr,
                                       weight_decay=self.weight_decay)
         scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=100, gamma=0.98)
 
-        recorder = Recorder(self.early_stop, metric_key=self.metric_key_for_early_stop)
+        recorder = Recorder(self.early_stop)
+        selected = None
 
         for epoch in range(self.epoches):
             self.model.train()
@@ -717,15 +720,9 @@ class Trainer():
                     else:
                         batch_data = batch
 
-                    if batch_data is None:
-                        logger.warning(f"Skipping training batch {step_n} due to data loading/GPU transfer error.")
-                        continue
-
-                    label = batch_data.get('label')
-                    if label is None:
-                        logger.warning(f"Skipping training batch {step_n} due to missing label.")
-                        continue
-
+                    if batch_data is None or batch_data.get('label') is None:
+                        raise ValueError('Every training batch requires labels')
+                    label = batch_data['label']
                     label = label.float()
 
                     final_logits, text_logits, image_logits, fusion_logits = self.model(**batch_data)
@@ -737,6 +734,8 @@ class Trainer():
 
                     loss = loss0 + (loss1 + loss2 + loss3) / 3.0
 
+                    if not torch.isfinite(loss):
+                        raise FloatingPointError('Nonfinite training loss')
                     optimizer.zero_grad()
                     loss.backward()
                     optimizer.step()
@@ -745,10 +744,7 @@ class Trainer():
                     train_data_iter.set_postfix(loss=avg_loss.item(), lr=optimizer.param_groups[0]['lr'])
 
                 except Exception as e:
-                    logger.exception(f"Error in training step {epoch + 1}-{step_n}: {e}")
-                    if "CUDA out of memory" in str(e):
-                        logger.error("CUDA out of memory. Try reducing batch size.")
-                    continue
+                    raise RuntimeError('Failed training batch ' + str(step_n)) from e
 
             if scheduler is not None:
                 scheduler.step()
@@ -756,195 +752,36 @@ class Trainer():
             logger.info(
                 f'Training Epoch {epoch + 1} Done; Avg Loss: {avg_loss.item():.4f}; LR: {optimizer.param_groups[0]["lr"]:.6f}')
 
-            if self.val_loader is None:
-                logger.warning("Validation loader not provided. Skipping validation.")
-                continue
+            scores = self.test(self.val_loader)
+            key = 'metric' if self.metric_key_for_early_stop == 'F1' else self.metric_key_for_early_stop
+            mark = recorder.add({'metric': scores[key]})
+            if mark == 'save':
+                selected = os.path.join(self.save_param_dir, 'best_model.pth')
+                save_state(self.model, selected)
+            elif mark == 'esc':
+                break
 
-            try:
-                val_results = self.test(self.val_loader)
-                if not val_results:
-                    logger.warning(f"Validation epoch {epoch + 1} returned no results. Skipping score processing.")
-                    continue
-
-                current_metric_val = val_results.get(self.metric_key_for_early_stop, 0.0)
-                acc_val = val_results.get('acc', 0.0)
-                f1_val = val_results.get('F1', 0.0)
-                auc_val = val_results.get('auc', 0.0)
-
-                log_msg = f"Validation E{epoch + 1}: Acc:{acc_val:.4f} F1:{f1_val:.4f} AUC:{auc_val:.4f} Tracked({self.metric_key_for_early_stop}):{current_metric_val:.4f}"
-                if 'Real' in val_results and 'Fake' in val_results:
-                    log_msg += f" | Real F1:{val_results['Real'].get('F1', 0.0):.4f}, Fake F1:{val_results['Fake'].get('F1', 0.0):.4f}"
-                elif 'real' in val_results and 'fake' in val_results:
-                    log_msg += f" | Real F1 (weibo):{val_results['real'].get('F1', 0.0):.4f}, Fake F1 (weibo):{val_results['fake'].get('F1', 0.0):.4f}"
-
-                logger.info(log_msg)
-
-                mark = recorder.add(val_results)
-                if mark == 'save':
-                    save_path = os.path.join(self.save_param_dir, 'best_model.pth')
-                    torch.save(self.model.state_dict(), save_path)
-                    logger.info(f"Best model saved to {save_path} based on '{recorder.metric_key}'.")
-                elif mark == 'esc':
-                    logger.info(f"Early stopping triggered at epoch {epoch + 1} based on '{recorder.metric_key}'.")
-                    break
-            except Exception as e:
-                logger.exception(f"Error during validation epoch {epoch + 1}: {e}")
-                continue
-
-        logger.info("Training loop finished.")
-        recorder.showfinal()
-
-        best_model_path = os.path.join(self.save_param_dir, 'best_model.pth')
-        final_model_to_test_path = best_model_path
-        loaded_best = False
-
-        if os.path.exists(best_model_path):
-            logger.info(f"Loading best model for final test: {best_model_path}")
-            try:
-                map_location = 'cpu' if not self.use_cuda else None
-                self.model.load_state_dict(torch.load(best_model_path, map_location=map_location))
-                if self.use_cuda: self.model.cuda()
-                loaded_best = True
-            except Exception as e:
-                logger.error(
-                    f"Failed to load best model state_dict from {best_model_path}: {e}. Using model from end of training.")
-        else:
-            logger.warning(f"Best model checkpoint {best_model_path} not found.")
-
-        if not loaded_best:
-            final_model_to_test_path = os.path.join(self.save_param_dir, 'final_training_state.pth')
-            logger.warning(
-                f"Best model not loaded. Testing with model state from end of training. Saving this state to: {final_model_to_test_path}")
-            try:
-                torch.save(self.model.state_dict(), final_model_to_test_path)
-            except Exception as es:
-                logger.error(f"Failed to save final training state model to {final_model_to_test_path}: {es}")
-
-        final_results = None
-        if self.test_loader is None:
-            logger.warning("Test loader not provided. Skipping final test.")
-            final_results = recorder.max if hasattr(recorder, 'max') and recorder.max else {
-                "message": "No validation performed or no best model recorded."}
-        else:
-            logger.info(f"Starting final test with model: {final_model_to_test_path}")
-            try:
-                final_results = self.test(self.test_loader)
-                if final_results:
-                    acc = final_results.get('acc', 0.0);
-                    f1 = final_results.get('F1', 0.0);
-                    auc = final_results.get('auc', 0.0)
-                    precision = final_results.get('precision', 0.0);
-                    recall = final_results.get('recall', 0.0)
-                    logger.info(
-                        f"Final Test Results: Acc:{acc:.4f} F1:{f1:.4f} AUC:{auc:.4f} Precision:{precision:.4f} Recall:{recall:.4f}")
-
-                    if 'Real' in final_results and 'Fake' in final_results:
-                        real_m = final_results.get('Real', {})
-                        fake_m = final_results.get('Fake', {})
-                        log_final_class_summary = (
-                            f"  GossipCop Style -> Real (label 1): P:{real_m.get('precision', 0.0):.4f} "
-                            f"R:{real_m.get('recall', 0.0):.4f} "
-                            f"F1:{real_m.get('F1', 0.0):.4f} | "
-                            f"Fake (label 0): P:{fake_m.get('precision', 0.0):.4f} "
-                            f"R:{fake_m.get('recall', 0.0):.4f} "
-                            f"F1:{fake_m.get('F1', 0.0):.4f}"
-                        )
-                        logger.info(log_final_class_summary)
-                    elif 'real' in final_results and 'fake' in final_results:
-                        real_m_wb = final_results.get('real', {})
-                        fake_m_wb = final_results.get('fake', {})
-                        log_final_class_summary_wb = (
-                            f"  Weibo Style -> Real (label 0): P:{real_m_wb.get('precision', 0.0):.4f} "
-                            f"R:{real_m_wb.get('recall', 0.0):.4f} "
-                            f"F1:{real_m_wb.get('F1', 0.0):.4f} | "
-                            f"Fake (label 1): P:{fake_m_wb.get('precision', 0.0):.4f} "
-                            f"R:{fake_m_wb.get('recall', 0.0):.4f} "
-                            f"F1:{fake_m_wb.get('F1', 0.0):.4f}"
-                        )
-                        logger.info(log_final_class_summary_wb)
-                else:
-                    logger.error("Final test did not return valid results.")
-            except Exception as e:
-                logger.exception(f"Final test execution error: {e}")
-
-        return final_results, final_model_to_test_path
+        if selected is None:
+            raise RuntimeError('Training produced no selected validation checkpoint')
+        self.model.load_state_dict(torch.load(selected, map_location='cpu', weights_only=True))
+        return self.test(self.test_loader), selected
 
     def test(self, dataloader):
-        pred_probs_list, label_list, category_list = [], [], []
-        if dataloader is None:
-            logger.error("Test dataloader is None.");
-            return {}
-
+        probabilities, labels, groups = [], [], []
         self.model.eval()
-        data_iter = tqdm.tqdm(dataloader, desc="Testing")
-
         with torch.no_grad():
-            for step_n, batch in enumerate(data_iter):
-                try:
-                    if self.data_to_gpu_func:
-                        batch_data = self.data_to_gpu_func(batch)
-                    else:
-                        batch_data = batch
-
-                    if batch_data is None:
-                        logger.warning(f"Skipping test batch {step_n} due to data loading/GPU transfer error.")
-                        continue
-
-                    batch_label = batch_data.get('label')
-                    batch_category = batch_data.get('category')
-
-                    if batch_label is None:
-                        logger.warning(f"Skipping test batch {step_n} due to missing label.")
-                        continue
-
-                    final_logits, _, _, _ = self.model(**batch_data)
-                    batch_pred_probs = torch.sigmoid(final_logits)
-
-                    label_list.extend(batch_label.cpu().numpy().tolist())
-                    pred_probs_list.extend(batch_pred_probs.cpu().numpy().tolist())
-
-                    if batch_category is not None:
-                        category_list.extend(batch_category.cpu().numpy().tolist())
-                    elif self.category_dict and isinstance(self.category_dict, dict) and len(self.category_dict) > 0:
-                        category_list.extend([None] * batch_label.size(0))
-
-                except Exception as e:
-                    logger.exception(f"Error in testing batch {step_n}: {e}")
-                    continue
-
-        if not label_list or not pred_probs_list:
-            logger.warning("No data successfully processed during test. Cannot calculate metrics.")
-            return {}
-
-        if self.category_dict and isinstance(self.category_dict, dict) and len(self.category_dict) > 0:
-            if not category_list or len(category_list) != len(label_list):
-                logger.warning(
-                    f"Category list length mismatch or empty. Creating list of Nones for metrics. Labels: {len(label_list)}, Categories: {len(category_list if category_list else [])}")
-                category_list = [None] * len(label_list)
-        else:
-            category_list = None
-
-        metric_res = {}
-        try:
-            if self.dataset_type == 'gossipcop':
-                metric_res = calculate_metrics(np.array(label_list), np.array(pred_probs_list),
-                                               np.array(category_list) if category_list is not None else None,
-                                               self.category_dict)
-            elif self.dataset_type in ['weibo', 'weibo21']:
-                cat_list_for_weibo = np.array(
-                    category_list if category_list is not None else ([0] * len(label_list)))  # Default to 0 if None
-                metric_res = metricsTrueFalse(np.array(label_list), np.array(pred_probs_list),
-                                              cat_list_for_weibo, self.category_dict)
-            else:
-                logger.warning(
-                    f"Unknown dataset type '{self.dataset_type}' for metrics calculation. Using default (calculate_metrics).")
-                metric_res = calculate_metrics(np.array(label_list), np.array(pred_probs_list))
-
-        except Exception as e:
-            logger.exception(f"Error during metrics calculation for dataset {self.dataset_type}: {e}")
-            metric_res = {}
-
-        return metric_res
+            for batch in tqdm.tqdm(dataloader, desc='Testing'):
+                data = self.data_to_gpu_func(batch) if self.data_to_gpu_func else batch
+                if data is None or data.get('label') is None or data.get('category') is None:
+                    raise ValueError('Evaluation requires complete labels and domains')
+                logits, _, _, _ = self.model(**data)
+                if not torch.isfinite(logits).all():
+                    raise FloatingPointError('Nonfinite evaluation logits')
+                probabilities.extend(torch.sigmoid(logits).cpu().reshape(-1).tolist())
+                labels.extend(data['label'].cpu().reshape(-1).tolist())
+                groups.extend(data['category'].cpu().reshape(-1).tolist())
+        score = metricsTrueFalse if self.dataset_type in ('weibo', 'weibo21') else calculate_metrics
+        return score(labels, probabilities, groups, self.category_dict)
 
 # Author: Weiliang Zhu; Other main author: Yaming Lv
 # Email: wlzchina05@gmail.com

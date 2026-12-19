@@ -269,6 +269,8 @@ class Trainer():
         self.model_save_filename = 'parameter_calibration_distill.pkl'
 
     def train(self):
+        from model.training import check_loaders, save_state
+        check_loaders(self)
         recorder = Recorder(self.early_stop)
         for epoch in range(self.epoches):
             self.model.train()
@@ -321,11 +323,11 @@ class Trainer():
             val_results = self.test(self.val_loader)
             mark = recorder.add(val_results)
             if mark == 'save':
-                torch.save(self.model.state_dict(), os.path.join(self.save_param_dir, self.model_save_filename))
+                save_state(self.model, os.path.join(self.save_param_dir, self.model_save_filename))
             elif mark == 'esc':
                 break
 
-        self.model.load_state_dict(torch.load(os.path.join(self.save_param_dir, self.model_save_filename)))
+        self.model.load_state_dict(torch.load(os.path.join(self.save_param_dir, self.model_save_filename), map_location='cpu', weights_only=True))
         test_results = self.test(self.test_loader)
         print(f"Final Test Results: {test_results}")
         return test_results, os.path.join(self.save_param_dir, self.model_save_filename)

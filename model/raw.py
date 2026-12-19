@@ -600,6 +600,8 @@ class Trainer():
         self.save_param_dir = save_param_dir
 
     def train(self):
+        from model.training import check_loaders, save_state
+        check_loaders(self)
         self.model = MultiDomainPLEFENDModel(self.emb_dim, self.mlp_dims, self.bert, 320, self.dropout)
         if self.use_cuda:
             self.model = self.model.cuda()
@@ -630,16 +632,15 @@ class Trainer():
                     scheduler.step()
                 avg_loss.add(loss.item())
             print('Training Epoch {}; Loss {}; '.format(epoch + 1, avg_loss.item()))
-            results0 = self.test(self.test_loader)
+            results0 = self.test(self.val_loader)
             mark = recorder.add(results0)
             if mark == 'save':
-                torch.save(self.model.state_dict(),
-                           os.path.join(self.save_param_dir, 'parameter_clip111.pkl'))
+                save_state(self.model, os.path.join(self.save_param_dir, 'parameter_clip111.pkl'))
             elif mark == 'esc':
                 break
             else:
                 continue
-        self.model.load_state_dict(torch.load(os.path.join(self.save_param_dir, 'parameter_clip111.pkl')))
+        self.model.load_state_dict(torch.load(os.path.join(self.save_param_dir, 'parameter_clip111.pkl'), map_location='cpu', weights_only=True))
         print("Running final test: ")
         results0 = self.test(self.test_loader)
         print("Final results", results0)

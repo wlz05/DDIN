@@ -68,6 +68,8 @@ class Trainer():
             os.makedirs(save_param_dir)
 
     def train(self, logger=None):
+        from model.training import check_loaders, save_state
+        check_loaders(self)
         if (logger):
             logger.info('start training......')
 
@@ -102,14 +104,13 @@ class Trainer():
             results = self.test(self.val_loader)
             mark = recorder.add(results)
             if mark == 'save':
-                torch.save(self.model.state_dict(),
-                           os.path.join(self.save_param_dir, 'parameter_bert.pkl'))
+                save_state(self.model, os.path.join(self.save_param_dir, 'parameter_bert.pkl'))
                 best_metric = results['metric']
             elif mark == 'esc':
                 break
             else:
                 continue
-        self.model.load_state_dict(torch.load(os.path.join(self.save_param_dir, 'parameter_bert.pkl')))
+        self.model.load_state_dict(torch.load(os.path.join(self.save_param_dir, 'parameter_bert.pkl'), map_location='cpu', weights_only=True))
         results = self.test(self.test_loader)
         if (logger):
             logger.info("start testing......")

@@ -446,6 +446,8 @@ class Trainer():
             logger.warning("CUDA not available/requested. Model on CPU.")
 
     def train(self):
+        from model.training import check_loaders
+        check_loaders(self)
         if self.train_loader is None or not len(self.train_loader):
             raise ValueError('Training loader must contain at least one batch')
         loss_fn = torch.nn.BCEWithLogitsLoss()
@@ -541,31 +543,9 @@ class Trainer():
         final_model_to_test_path = best_model_path
         self.model.load_state_dict(torch.load(best_model_path, map_location='cpu', weights_only=True))
 
-        final_results = None
-        if self.test_loader is None:
-            logger.warning("Test loader not provided. Skipping final test.")
-            final_results = recorder.max if hasattr(recorder, 'max') else None
-        else:
-            logger.info("Starting final test with the chosen model...");
-            try:
-                final_results = self.test(self.test_loader)  # Call test, returns dict with detailed metrics
-                if final_results:
-                    acc = final_results.get('acc', 0.0);
-                    f1 = final_results.get('metric', 0.0);
-                    auc = final_results.get('auc')
-                    auc_text = 'unavailable' if auc is None else f'{auc:.4f}'
-                    precision = final_results.get('precision', 0.0);
-                    recall = final_results.get('recall', 0.0)
-                    logger.info(
-                        f"Final Test Results: Acc:{acc:.4f} F1:{f1:.4f} AUC:{auc_text} Precision:{precision:.4f} Recall:{recall:.4f}")
-
-                    domain_results = {name: final_results[name] for name in self.category_dict if name in final_results}
-                    logger.info(f"Per-domain results: {domain_results}")
-
-                else:
-                    logger.error("Final test did not return valid results.")
-            except Exception as e:
-                raise RuntimeError("Final test failed") from e
+        final_results = self.test(self.test_loader)
+        if not final_results:
+            raise RuntimeError('Final test did not return valid results')
         return final_results, final_model_to_test_path
 
     def test(self, dataloader):

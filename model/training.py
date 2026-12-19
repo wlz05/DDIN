@@ -9,6 +9,17 @@ from pathlib import Path
 import tempfile
 import torch
 
+def check_loaders(trainer):
+    loaders = (trainer.train_loader, trainer.val_loader, trainer.test_loader)
+    if any(loader is None or not len(loader) for loader in loaders):
+        raise ValueError('Training, validation and test loaders must all be nonempty')
+    if len({id(getattr(loader, 'dataset', loader)) for loader in loaders}) != len(loaders):
+        raise ValueError('Training, validation and test datasets must be distinct')
+    if any(getattr(loader, 'drop_last', False) for loader in loaders[1:]):
+        raise ValueError('Holdout loaders must retain every sample')
+    if type(trainer.epoches) is not int or trainer.epoches < 1:
+        raise ValueError('Training requires at least one epoch')
+
 class FGM:
     def __init__(self, model, epsilon=0.5):
         if isinstance(epsilon, bool) or not isinstance(epsilon, (int, float)) or not math.isfinite(epsilon) or epsilon < 0:

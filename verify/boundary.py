@@ -660,7 +660,7 @@ class PartitionTests(unittest.TestCase):
             previous = root / 'train.csv'
             previous.write_bytes(b'previous split')
             with self.assertRaisesRegex(ValueError, 'leakage'):
-                prepare(root)
+                prepare(root, seed=3407)
             self.assertEqual(previous.read_bytes(), b'previous split')
             self.assertFalse((root / 'test.csv').exists())
 
@@ -669,7 +669,7 @@ class PartitionTests(unittest.TestCase):
         from utils.partition import audit_files
         with workspace() as root:
             self.frame().to_pickle(root / 'FineFake.pkl')
-            result = prepare(root)
+            result = prepare(root, seed=3407)
             self.assertEqual(sum(len(part) for part in result.values()), 30)
             self.assertEqual(sum(audit_files({name: root / (name + '.csv') for name in result}).values()), 30)
 
@@ -684,7 +684,7 @@ class PartitionTests(unittest.TestCase):
             source = root / 'FineFake.pkl'
             frame.to_pickle(source)
             original = source.read_bytes()
-            result = prepare(root)
+            result = prepare(root, seed=3407)
             self.assertEqual([len(result[name]) for name in ('train', 'val', 'test')], [18, 6, 6])
             actual = pd.concat(result.values()).sort_index()
             self.assertEqual(actual.index.tolist(), frame.index.tolist())

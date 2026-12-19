@@ -17,18 +17,31 @@ TEXT_COLUMNS = ('text', 'content', 'post_text')
 IMAGE_COLUMNS = ('image_path', 'image_id', 'image')
 SOURCE_COLUMNS = ('post_id', 'news_id', 'article_id', 'source_id', 'event_id')
 
-def paper_split(frame, seed=3407, image_root=None):
-    if type(seed) is not int or not 0 <= seed < 2 ** 32:
-        raise ValueError('Split seed must be an unsigned 32-bit integer')
+def paper_split(frame, seed=None, image_root=None):
     if 'label' not in frame or frame.empty:
         raise ValueError('Paper splits require nonempty binary annotations')
-    labels = frame['label'].to_numpy()
-    if labels.dtype.kind not in 'biuf' or not np.isfinite(labels).all() or not np.isin(labels, (0, 1)).all():
-        raise ValueError('Split labels must be finite binary values')
-    # Follow the paper ratio without reallocating connected samples.
-    train, remaining = train_test_split(frame, test_size=0.4, random_state=seed, stratify=labels)
-    val, test = train_test_split(remaining, test_size=0.5, random_state=seed, stratify=remaining['label'])
-    result = {'train': train.copy(), 'val': val.copy(), 'test': test.copy()}
+    frame = frame.copy()
+    frame['source_ordinal'] = np.arange(len(frame))
+    columns = [key for key in ('split', 'partition', 'subset') if key in frame]
+    if columns:
+        if seed is not None:
+            raise ValueError('A seed cannot override supplied FineFake assignments')
+        roles = [frame[key].astype(str).str.strip().str.lower().replace({'validation': 'val'}) for key in columns]
+        if any(not role.equals(roles[0]) for role in roles[1:]) or not roles[0].isin(('train', 'val', 'test')).all():
+            raise ValueError('Incomplete or conflicting FineFake source assignments')
+        result = {name: frame.loc[roles[0] == name].copy() for name in ('train', 'val', 'test')}
+    else:
+        if type(seed) is not int or not 0 <= seed < 2 ** 32:
+            raise ValueError('Supply a fixed --seed to reproduce the paper ratio without released row assignments')
+        labels = frame['label'].to_numpy()
+        if labels.dtype.kind not in 'biuf' or not np.isfinite(labels).all() or not np.isin(labels, (0, 1)).all():
+            raise ValueError('Split labels must be finite binary values')
+        train, remaining = train_test_split(frame, test_size=0.4, random_state=seed, stratify=labels)
+        val, test = train_test_split(remaining, test_size=0.5, random_state=seed, stratify=remaining['label'])
+        result = {'train': train.copy(), 'val': val.copy(), 'test': test.copy()}
+    for name, rows in result.items():
+        rows['split'] = name
+        rows['split_seed'] = 'released' if seed is None else str(seed)
     audit_frames(result, image_root)
     return result
 
@@ -74,6 +87,8 @@ def sample_keys(row, image_root=None, hashes=None, images=None):
             if not token:
                 continue
             if column == 'image_path':
+                if token.startswith(('/', '~/')) or ntpath.splitdrive(token)[0] or '..' in Path(token).parts:
+                    raise ValueError('Image paths must be relative to the dataset root')
                 identity = posixpath.normpath(token).casefold()
             else:
                 identity = token.split('?')[0].rsplit('/', 1)[-1].rsplit('.', 1)[0].casefold()
@@ -148,6 +163,8 @@ def audit_files(paths, image_root=None, dataset=None):
     return audit_frames(frames, image_root)
 
 def grouped_split(frame, seed=3407, ratios=(0.6, 0.2, 0.2), image_root=None):
+    if any(key in frame for key in ('split', 'partition', 'subset', 'split_seed')):
+        raise ValueError('Cannot regroup a partitioned dataset')
     if 'label' not in frame:
         raise ValueError('Dataset metadata requires binary labels')
     ratios = np.asarray(ratios, dtype=float)

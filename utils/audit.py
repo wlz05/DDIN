@@ -5,8 +5,12 @@ import argparse
 from pathlib import Path
 if __package__:
     from .partition import audit_files
+    from .official import verify_files
 else:
-    from partition import audit_files
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from utils.partition import audit_files
+    from utils.official import verify_files
 
 DATASETS = {
     'weibo': ('data', ('train_origin.csv', 'val_origin.csv', 'test_origin.csv')),
@@ -29,6 +33,7 @@ def main():
         checked += 1
         try:
             counts = audit_files(paths, root, name)
+            verify_files(name, paths, root)
             print('[OK] ' + name + ': disjoint text, images, and original sources; rows=' + str(counts))
         except (OSError, ValueError) as error:
             failures += 1
