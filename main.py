@@ -16,7 +16,7 @@ def main():
     parser.add_argument('--epoch', type=int, default=50)
     parser.add_argument('--max_len', type=int, default=128)
     parser.add_argument('--num_workers', type=int, default=4)
-    parser.add_argument('--early_stop', type=int, default=5)  # tolerance of 5 to avoid early interruption
+    parser.add_argument('--early_stop', type=int, default=5)
     parser.add_argument('--bert_vocab_file', default='./pretrained_model/chinese_roberta_wwm_base_ext_pytorch/vocab.txt')
     parser.add_argument('--root_path', default=None)
     parser.add_argument('--official_root', default=None)
@@ -28,7 +28,7 @@ def main():
     parser.add_argument('--gpu', default='0')
     parser.add_argument('--bert_emb_dim', type=int, default=768)
     parser.add_argument('--w2v_emb_dim', type=int, default=200)
-    parser.add_argument('--lr', type=float, default=0.0001)    # tune LR here for new architectures
+    parser.add_argument('--lr', type=float, default=0.0001)
     parser.add_argument('--emb_type', default='bert', choices=['bert'])
     parser.add_argument('--w2v_vocab_file', default='./pretrained_model/w2v/Tencent_AILab_Chinese_w2v_model.kv')
     parser.add_argument('--save_param_dir', default= './param_model')

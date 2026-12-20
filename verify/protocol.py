@@ -18,7 +18,7 @@ from utils.cache import cache_directory
 from utils.features import save_features, read_features
 from utils.official import verify_files
 from utils.partition import paper_split
-from utils.utils import Recorder, Averager, batch2dict, calculate_metrics, clipdata2gpu
+from utils.utils import Recorder, Averager, batch2dict, calculate_metrics, clipdata2gpu, model_inputs
 from model.training import save_state
 from verify.boundary import workspace
 
@@ -192,9 +192,11 @@ class ProtocolTests(unittest.TestCase):
             paper_split(frame)
         first = paper_split(frame, seed=3407)
         second = paper_split(frame.sample(frac=1, random_state=42).sort_index(), seed=3407)
+        relabeled = paper_split(frame.assign(label=frame.index % 3 == 0), seed=3407)
         self.assertEqual([len(first[name]) for name in ('train', 'val', 'test')], [60, 20, 20])
         for name in first:
             self.assertEqual(first[name].index.tolist(), second[name].index.tolist())
+            self.assertEqual(first[name].index.tolist(), relabeled[name].index.tolist())
 
     def test_finefake_released_rows_and_recorded_membership_are_immutable(self):
         from utils.fsplit import prepare
@@ -218,6 +220,26 @@ class ProtocolTests(unittest.TestCase):
             paper_split(frame)
         with self.assertRaisesRegex(ValueError, 'relative'):
             paper_split(frame.drop(columns='subset').assign(image_path='../outside.png'))
+
+    def test_explicit_source_roles_are_binding(self):
+        frame = pd.DataFrame({'text': list('abcd'), 'label': [0, 1, 0, 1],
+                              'Source_Split': ['test', 'train', 'dev', 'test']})
+        parts = paper_split(frame)
+        self.assertEqual(parts['val']['source_ordinal'].tolist(), [2])
+        with self.assertRaisesRegex(ValueError, 'override'):
+            paper_split(frame, seed=42)
+        with self.assertRaisesRegex(ValueError, 'conflicting'):
+            paper_split(frame.assign(official_split='train'))
+
+    def test_official_audit_rejects_empty_or_contradictory_assignments(self):
+        with workspace() as root:
+            with self.assertRaisesRegex(ValueError, 'named benchmark'):
+                verify_files('weibo', {}, root)
+            path = root / 'train.csv'
+            (root / 'train_id.pickle').write_bytes(pickle.dumps(['001']))
+            pd.DataFrame({'post_id': ['001'], 'source_split': ['test']}).to_csv(path, index=False)
+            with self.assertRaisesRegex(ValueError, 'requested partition'):
+                verify_files('weibo', {'train': path}, root)
 
     def test_weibo_checks_released_post_ids_for_every_partition(self):
         with workspace() as root:
@@ -303,8 +325,8 @@ class ProtocolTests(unittest.TestCase):
                 super().__init__()
                 self.value = torch.nn.Parameter(torch.tensor(0.1))
 
-            def forward(self, label, **kwargs):
-                return (self.value.expand_as(label),) * 4
+            def forward(self, content, **kwargs):
+                return (self.value.expand_as(content),) * 4
 
         class Progress:
             def __init__(self, items):
@@ -319,13 +341,13 @@ class ProtocolTests(unittest.TestCase):
             def set_postfix(self, **kwargs):
                 pass
 
-        namespace = {'torch': torch, 'os': __import__('os'), 'logger': logging.getLogger('protocol'), 'Recorder': Recorder, 'Averager': Averager, 'save_state': save_state, 'clipdata2gpu': clipdata2gpu, 'batch2dict': batch2dict, 'calculate_metrics': calculate_metrics, 'tqdm': SimpleNamespace(tqdm=lambda items, **kwargs: Progress(items))}
+        namespace = {'torch': torch, 'os': __import__('os'), 'logger': logging.getLogger('protocol'), 'Recorder': Recorder, 'Averager': Averager, 'save_state': save_state, 'clipdata2gpu': clipdata2gpu, 'batch2dict': batch2dict, 'model_inputs': model_inputs, 'calculate_metrics': calculate_metrics, 'tqdm': SimpleNamespace(tqdm=lambda items, **kwargs: Progress(items))}
         exec(compile(ast.Module(body=[node], type_ignores=[]), 'gossip.py', 'exec'), namespace)
         trainer = object.__new__(namespace['Trainer'])
         trainer.model = Model()
         trainer.use_cuda = False
         trainer.lr, trainer.weight_decay, trainer.early_stop, trainer.epoches = 0.001, 0, 1, 1
-        trainer.train_loader, trainer.val_loader, trainer.test_loader = [{'label': torch.tensor([0., 1.])}], ['val'], ['test']
+        trainer.train_loader, trainer.val_loader, trainer.test_loader = [{'content': torch.zeros(2), 'label': torch.tensor([0., 1.])}], ['val'], ['test']
         trainer.save_param_dir, trainer.category_dict, trainer.metric_key_for_early_stop = str(root), {}, 'metric'
         trainer.test = validation
         return trainer
@@ -342,6 +364,20 @@ class ProtocolTests(unittest.TestCase):
         trainer.epoches = 0
         with self.assertRaises(ValueError):
             check_loaders(trainer)
+
+    def test_label_and_split_metadata_never_reach_model_inputs(self):
+        batch = dict(content=object(), clip_attention_mask=object(), label=object(), target=object(), split='test')
+        self.assertEqual(model_inputs(batch), {key: batch[key] for key in ('content', 'clip_attention_mask')})
+        self.assertIn('label', batch)
+        for name in ('raw', 'social', 'domain', 'gossip', 'net', 'weibo', 'bert', 'clip'):
+            tree = ast.parse(Path('model', name + '.py').read_text(encoding='utf-8'))
+            trainer = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'Trainer')
+            calls = [node for node in ast.walk(trainer) if isinstance(node, ast.Call) and ast.unparse(node.func) == 'self.model']
+            self.assertGreaterEqual(len(calls), 2, name)
+            for call in calls:
+                self.assertEqual(len(call.keywords), 1, name)
+                self.assertIsNone(call.keywords[0].arg, name)
+                self.assertEqual(ast.unparse(call.keywords[0].value.func), 'model_inputs', name)
 
     def test_only_validation_can_select_checkpoints(self):
         for name in ('raw', 'social', 'domain', 'gossip', 'net', 'weibo', 'bert', 'clip'):
@@ -401,7 +437,7 @@ class ProtocolTests(unittest.TestCase):
             with self.subTest(failure=failure), workspace() as root:
                 trainer = self.gossip(root, lambda loader: {"metric": 0.0})
                 if failure == "loss":
-                    trainer.model.forward = lambda label, **kwargs: (trainer.model.value.expand_as(label) * float("nan"),) * 4
+                    trainer.model.forward = lambda content, **kwargs: (trainer.model.value.expand_as(content) * float("nan"),) * 4
                 else:
                     trainer.model.value.register_hook(lambda gradient: torch.full_like(gradient, float("inf")))
                 before = trainer.model.value.detach().clone()
@@ -414,8 +450,8 @@ class ProtocolTests(unittest.TestCase):
     def test_gossip_evaluation_rejects_infinite_logits(self):
         with workspace() as root:
             trainer = self.gossip(root, lambda loader: {})
-            trainer.model.forward = lambda label, **kwargs: (torch.full_like(label, float("inf")),) * 4
-            batch = {"label": torch.tensor([0., 1.]), "category": torch.zeros(2, dtype=torch.long)}
+            trainer.model.forward = lambda content, **kwargs: (torch.full_like(content, float("inf")),) * 4
+            batch = {"content": torch.zeros(2), "label": torch.tensor([0., 1.]), "category": torch.zeros(2, dtype=torch.long)}
             with self.assertRaisesRegex(ValueError, "nonfinite"):
                 type(trainer).test(trainer, [batch])
 

@@ -204,9 +204,9 @@ def mae_vit_huge_patch14_dec512d8b(**kwargs):
         mlp_ratio=4, norm_layer=partial(nn.LayerNorm, eps=1e-6), **kwargs)
     return model
 
-mae_vit_base_patch16 = mae_vit_base_patch16_dec512d8b  # Use a 512-dimensional decoder with eight blocks.
-mae_vit_large_patch16 = mae_vit_large_patch16_dec512d8b  # Use a 512-dimensional decoder with eight blocks.
-mae_vit_huge_patch14 = mae_vit_huge_patch14_dec512d8b  # Use a 512-dimensional decoder with eight blocks.
+mae_vit_base_patch16 = mae_vit_base_patch16_dec512d8b
+mae_vit_large_patch16 = mae_vit_large_patch16_dec512d8b
+mae_vit_huge_patch14 = mae_vit_huge_patch14_dec512d8b
 
 # Author: Weiliang Zhu; Other main author: Yaming Lv
 # Email: wlzchina05@gmail.com

@@ -11,6 +11,7 @@ from transformers import BertModel, CLIPModel
 import logging
 
 from utils.utils import (
+    model_inputs,
     data2gpu,
     Averager,
     metrics,
@@ -147,7 +148,7 @@ except ImportError:
                     for h_dim in hidden_dims_list: layers.append(nn.Linear(current_dim, h_dim)); layers.append(
                         nn.ReLU()); layers.append(nn.Dropout(dropout_rate)); current_dim = h_dim
                     layers.append(nn.Linear(current_dim, out_dim))
-                self.network = nn.Sequential(*layers)  # Placeholder defines self.network
+                self.network = nn.Sequential(*layers)
 
             def forward(self, x):
                 return self.network(x)
@@ -372,7 +373,7 @@ class MultiDomainPLEFENDModel(torch.nn.Module):
         for _ in range(self.domain_num):
             if HAS_CUSTOM_LAYERS:
                 experts = nn.ModuleList(
-                    [cnn_extractor(self.text_dim, fk_to_use) for _ in range(expert_count)])  # Corrected: use fk_to_use
+                    [cnn_extractor(self.text_dim, fk_to_use) for _ in range(expert_count)])
             else:
                 experts = nn.ModuleList(
                     [cnn_extractor(self.text_dim, fk_to_use, out_features=output_dim_cnn_extractor) for _ in
@@ -383,7 +384,7 @@ class MultiDomainPLEFENDModel(torch.nn.Module):
         for _ in range(self.domain_num):
             if HAS_CUSTOM_LAYERS:
                 experts = nn.ModuleList(
-                    [cnn_extractor(self.image_dim, fk_to_use) for _ in range(expert_count)])  # Corrected: use fk_to_use
+                    [cnn_extractor(self.image_dim, fk_to_use) for _ in range(expert_count)])
             else:
                 experts = nn.ModuleList(
                     [cnn_extractor(self.image_dim, fk_to_use, out_features=output_dim_cnn_extractor) for _ in
@@ -394,7 +395,7 @@ class MultiDomainPLEFENDModel(torch.nn.Module):
         for _ in range(self.num_share):
             if HAS_CUSTOM_LAYERS:
                 shared = nn.ModuleList(
-                    [cnn_extractor(self.text_dim, fk_to_use) for _ in range(shared_count)])  # Corrected: use fk_to_use
+                    [cnn_extractor(self.text_dim, fk_to_use) for _ in range(shared_count)])
             else:
                 shared = nn.ModuleList(
                     [cnn_extractor(self.text_dim, fk_to_use, out_features=output_dim_cnn_extractor) for _ in
@@ -405,7 +406,7 @@ class MultiDomainPLEFENDModel(torch.nn.Module):
         for _ in range(self.num_share):
             if HAS_CUSTOM_LAYERS:
                 shared = nn.ModuleList(
-                    [cnn_extractor(self.image_dim, fk_to_use) for _ in range(shared_count)])  # Corrected: use fk_to_use
+                    [cnn_extractor(self.image_dim, fk_to_use) for _ in range(shared_count)])
             else:
                 shared = nn.ModuleList(
                     [cnn_extractor(self.image_dim, fk_to_use, out_features=output_dim_cnn_extractor) for _ in
@@ -725,7 +726,7 @@ class Trainer():
                     label = batch_data['label']
                     label = label.float()
 
-                    final_logits, text_logits, image_logits, fusion_logits = self.model(**batch_data)
+                    final_logits, text_logits, image_logits, fusion_logits = self.model(**model_inputs(batch_data))
 
                     loss0 = loss_fn(final_logits, label)
                     loss1 = loss_fn(text_logits, label)
@@ -774,7 +775,7 @@ class Trainer():
                 data = self.data_to_gpu_func(batch) if self.data_to_gpu_func else batch
                 if data is None or data.get('label') is None or data.get('category') is None:
                     raise ValueError('Evaluation requires complete labels and domains')
-                logits, _, _, _ = self.model(**data)
+                logits, _, _, _ = self.model(**model_inputs(data))
                 if not torch.isfinite(logits).all():
                     raise FloatingPointError('Nonfinite evaluation logits')
                 probabilities.extend(torch.sigmoid(logits).cpu().reshape(-1).tolist())

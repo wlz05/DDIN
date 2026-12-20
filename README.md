@@ -103,7 +103,7 @@ Place the Chinese RoBERTa tokenizer and weights in `./pretrained_model/chinese_r
 
 Place the released Weibo ID dictionaries under `data/` and the Weibo21 reference pickles under `weibo21/`. Prepare the annotations alongside them, then build and audit the image caches with these commands.
 
-For FineFake, keep the original table in `FineFake/FineFake.pkl`. When it includes a complete `split`, `partition` or `subset` column, run `python -B -m utils.fsplit --root FineFake`. For an unpartitioned table, set `PARTITION_SEED` once and run the following command to reproduce the 6:2:2 classification protocol. It stratifies by label and records the chosen split with each source row.
+For FineFake, keep the original table in `FineFake/FineFake.pkl`. When it includes a complete `split`, `partition` or `subset` column, run `python -B -m utils.fsplit --root FineFake`. For an unpartitioned table, set `PARTITION_SEED` once and run the following command to reproduce the 6:2:2 classification protocol. This records a reproducible local assignment with each source row. Exact released membership requires row-level assignments.
 
 ```bash
 python -B -m utils.fsplit --root FineFake --seed "${PARTITION_SEED:?Set PARTITION_SEED}"

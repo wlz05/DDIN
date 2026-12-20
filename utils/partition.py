@@ -17,27 +17,46 @@ TEXT_COLUMNS = ('text', 'content', 'post_text')
 IMAGE_COLUMNS = ('image_path', 'image_id', 'image')
 SOURCE_COLUMNS = ('post_id', 'news_id', 'article_id', 'source_id', 'event_id')
 
+ROLE_FIELDS = {'split', 'subset', 'partition', 'sourcesplit', 'officialsplit'}
+
+def role_columns(frame):
+    return [key for key in frame if re.sub(r'[ _-]', '', str(key).strip().casefold()) in ROLE_FIELDS]
+
+def source_roles(frame):
+    columns = role_columns(frame)
+    if not columns:
+        return None
+    if not frame.columns.is_unique:
+        raise ValueError('Duplicate source columns')
+    aliases = {'validation': 'val', 'valid': 'val', 'dev': 'val', 'training': 'train', 'testing': 'test'}
+    roles = [frame[key].astype(str).str.strip().str.casefold().replace(aliases) for key in columns]
+    if any(not role.equals(roles[0]) for role in roles[1:]) or not roles[0].isin(('train', 'val', 'test')).all():
+        raise ValueError('Incomplete or conflicting source assignments')
+    return roles[0]
+
+def verify_role(frame, expected):
+    roles = source_roles(frame)
+    if roles is not None and not roles.eq(expected).all():
+        raise ValueError('Source assignments do not match the requested partition: ' + expected)
+
 def paper_split(frame, seed=None, image_root=None):
     if 'label' not in frame or frame.empty:
         raise ValueError('Paper splits require nonempty binary annotations')
     frame = frame.copy()
     frame['source_ordinal'] = np.arange(len(frame))
-    columns = [key for key in ('split', 'partition', 'subset') if key in frame]
-    if columns:
+    roles = source_roles(frame)
+    if roles is not None:
         if seed is not None:
             raise ValueError('A seed cannot override supplied FineFake assignments')
-        roles = [frame[key].astype(str).str.strip().str.lower().replace({'validation': 'val'}) for key in columns]
-        if any(not role.equals(roles[0]) for role in roles[1:]) or not roles[0].isin(('train', 'val', 'test')).all():
-            raise ValueError('Incomplete or conflicting FineFake source assignments')
-        result = {name: frame.loc[roles[0] == name].copy() for name in ('train', 'val', 'test')}
+        result = {name: frame.loc[roles == name].copy() for name in ('train', 'val', 'test')}
     else:
         if type(seed) is not int or not 0 <= seed < 2 ** 32:
             raise ValueError('Supply a fixed --seed to reproduce the paper ratio without released row assignments')
         labels = frame['label'].to_numpy()
         if labels.dtype.kind not in 'biuf' or not np.isfinite(labels).all() or not np.isin(labels, (0, 1)).all():
             raise ValueError('Split labels must be finite binary values')
-        train, remaining = train_test_split(frame, test_size=0.4, random_state=seed, stratify=labels)
-        val, test = train_test_split(remaining, test_size=0.5, random_state=seed, stratify=remaining['label'])
+        train, remaining = train_test_split(frame, test_size=0.4, random_state=seed)
+        val, test = train_test_split(remaining, test_size=0.5, random_state=seed)
         result = {'train': train.copy(), 'val': val.copy(), 'test': test.copy()}
     for name, rows in result.items():
         rows['split'] = name
@@ -135,6 +154,7 @@ def audit_frames(frames, image_root=None):
     if set(frames) != {'train', 'val', 'test'} or any(frame is None or frame.empty for frame in frames.values()):
         raise ValueError('Train, validation, and test splits must all be present and nonempty')
     for name, frame in frames.items():
+        verify_role(frame, name)
         if not any(column in frame.columns for column in TEXT_COLUMNS):
             raise ValueError('Missing text column in the ' + name + ' split')
     # Keep large integer IDs exact when another split has missing values.
@@ -159,11 +179,12 @@ def audit_files(paths, image_root=None, dataset=None):
             raise ValueError('Dataset paths must be relative')
         reader = pd.read_excel if path.suffix.lower() in ('.xlsx', '.xls') else pd.read_csv
         frame = reader(path, dtype=dict.fromkeys(SOURCE_COLUMNS, object))
+        verify_role(frame, name)
         frames[name] = eligible_rows(frame, dataset)
     return audit_frames(frames, image_root)
 
 def grouped_split(frame, seed=3407, ratios=(0.6, 0.2, 0.2), image_root=None):
-    if any(key in frame for key in ('split', 'partition', 'subset', 'split_seed')):
+    if role_columns(frame) or 'split_seed' in frame:
         raise ValueError('Cannot regroup a partitioned dataset')
     if 'label' not in frame:
         raise ValueError('Dataset metadata requires binary labels')

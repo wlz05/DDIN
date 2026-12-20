@@ -5,6 +5,12 @@ import torch
 from sklearn.metrics import recall_score, precision_score, f1_score, accuracy_score, roc_auc_score
 import numpy as np
 from copy import deepcopy
+
+def model_inputs(batch):
+    fields = ('content', 'content_masks', 'category', 'image', 'clip_image',
+              'clip_text', 'clip_attention_mask', 'domain_idx')
+    return {key: batch[key] for key in fields if key in batch}
+
 def batch2dict(batch):
     """Map the loader tensor sequence to the named inputs expected by trainers."""
     if isinstance(batch, dict):

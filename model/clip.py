@@ -9,7 +9,7 @@ from positional_encodings.torch_encodings import PositionalEncoding1D, Positiona
 from transformers import BertModel
 import torch.nn as nn
 import mae
-from utils.utils import data2gpu, Averager, metrics, Recorder, clipdata2gpu
+from utils.utils import data2gpu, Averager, metrics, Recorder, clipdata2gpu, model_inputs
 from .layers import *
 from timm.models.vision_transformer import Block
 import cn_clip.clip as clip
@@ -555,7 +555,7 @@ class Trainer():
                                          label[idxs.squeeze() == 4], label[idxs.squeeze() == 5],
                                          label[idxs.squeeze() == 6], label[idxs.squeeze() == 7]))
 
-                final_label_pred_list,fusion_label_pred_list,image_label_pred_list,text_label_pred_list = self.model(**batch_data)
+                final_label_pred_list, fusion_label_pred_list, image_label_pred_list, text_label_pred_list = self.model(**model_inputs(batch_data))
                 loss0 = loss_fn(final_label_pred_list, batch_label.float())
                 loss1 = loss_fn(fusion_label_pred_list, batch_label.float())
                 loss2 = loss_fn(image_label_pred_list, batch_label.float())
@@ -595,7 +595,7 @@ class Trainer():
                 batch_data = clipdata2gpu(batch)
                 label = batch_data['label']
                 batch_category = batch_data['category']
-                final_label_pred_list,fusion_label_pred_list,image_label_pred_list,text_label_pred_list= self.model(**batch_data)
+                final_label_pred_list, fusion_label_pred_list, image_label_pred_list, text_label_pred_list = self.model(**model_inputs(batch_data))
 
                 idxs = torch.tensor([index for index in batch_category]).view(-1, 1)
                 batch_label_pred0 = final_label_pred_list

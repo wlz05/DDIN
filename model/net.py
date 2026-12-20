@@ -6,7 +6,7 @@ import os
 import tqdm
 import torch
 import torch.nn as nn
-from utils.utils import data2gpu, Averager, metrics, Recorder, clipdata2gpu, batch2dict
+from utils.utils import data2gpu, Averager, metrics, Recorder, clipdata2gpu, batch2dict, model_inputs
 from utils.utils import metricsTrueFalse
 import math
 from contextlib import nullcontext
@@ -340,7 +340,7 @@ class Trainer():
                 self.optimizer.zero_grad()
 
                 final_pred, fusion_pred, image_pred, text_pred, \
-                    fused_feat, adaptive_conflict, text_feat, image_feat = self.model(**batch_data)
+                    fused_feat, adaptive_conflict, text_feat, image_feat = self.model(**model_inputs(batch_data))
 
                 cls_loss = (
                         self.criterion(final_pred, batch_label) +
@@ -361,7 +361,7 @@ class Trainer():
                     # Accumulate adversarial gradients before restoring embeddings.
                     with fgm.perturb():
                         final_pred_adv, fusion_pred_adv, image_pred_adv, text_pred_adv, \
-                            _, _, text_feat_adv, image_feat_adv = self.model(**batch_data)
+                            _, _, text_feat_adv, image_feat_adv = self.model(**model_inputs(batch_data))
                         cls_loss_adv = (
                                 self.criterion(final_pred_adv, batch_label) +
                                 0.5 * self.criterion(fusion_pred_adv, batch_label) +
@@ -430,7 +430,7 @@ class Trainer():
                 batch_label = batch_data['label']
                 batch_category = batch_data['category']
                 final_label_pred_list, fusion_label_pred_list, image_label_pred_list, text_label_pred_list, _, _, _, _ = self.model(
-                    **batch_data)
+                    **model_inputs(batch_data))
 
                 label.extend(batch_label.detach().cpu().numpy().tolist())
                 pred0.extend(torch.softmax(final_label_pred_list, dim=-1)[:, 1].detach().cpu().numpy().tolist())

@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 import os
 from model.training import save_state
-from utils.utils import batch2dict
+from utils.utils import batch2dict, model_inputs
 import tqdm
 import torch
 from transformers import BertModel
@@ -29,7 +29,7 @@ except ImportError as e:
     from utils.utils import clipdata2gpu, Averager, Recorder, calculate_metrics
 
 try:
-    from .layers import *  # Assuming layers.py imports successfully
+    from .layers import *
     from .pivot import *
 except ImportError:
     logger.warning("Failed to import .layers or .pivot. Using placeholder definitions if needed.")
@@ -102,7 +102,7 @@ except ImportError:
         def forward(self, x):
             return self.network(x)
 
-    class cnn_extractor(nn.Module):  # placeholder cnn_extractor
+    class cnn_extractor(nn.Module):
         def __init__(self, in_dim_seq, feature_kernel_unused, out_dim=320):
             super().__init__()
             self.out_dim = out_dim
@@ -246,7 +246,7 @@ class MultiDomainPLEFENDModel(torch.nn.Module):
         except Exception as e:
             raise RuntimeError("CLIP backbone could not be loaded") from e
 
-        fk = {1: 320}  # e.g. use one conv with kernel_size=1, output 320 features
+        fk = {1: 320}
 
         expert_count = self.num_expert
         shared_count = expert_count * 2
@@ -256,7 +256,7 @@ class MultiDomainPLEFENDModel(torch.nn.Module):
              range(self.domain_num)])
         self.image_experts = nn.ModuleList(
             [nn.ModuleList([cnn_extractor(self.image_dim, fk) for _ in range(expert_count)]) for _ in
-             range(self.domain_num)])  # Assuming image_experts uses the same cnn_extractor
+             range(self.domain_num)])
         self.fusion_experts = nn.ModuleList([nn.ModuleList(
             [nn.Sequential(nn.Linear(320, 320), nn.SiLU(), nn.Linear(320, 320)) for _ in range(expert_count)]) for _ in
                                              range(self.domain_num)])
@@ -353,7 +353,7 @@ class MultiDomainPLEFENDModel(torch.nn.Module):
         text_experts_feature_sum = torch.zeros(output_shape_text, device=device);
         text_gate_share_expert_value_sum = torch.zeros(output_shape_text, device=device)
         for j in range(self.num_expert):
-            tmp = self.text_experts[domain_idx][j](text_feature_seq)  # Expected shape (B, 320) with corrected fk
+            tmp = self.text_experts[domain_idx][j](text_feature_seq)  # Expected shape (B, 320).
             gate_val_for_expert = text_gate_out[:, j].unsqueeze(1)  # Expected shape (B, 1)
             text_experts_feature_sum += (tmp * gate_val_for_expert)
         for j in range(self.num_expert * 2):
@@ -436,7 +436,7 @@ class Trainer():
             emb_dim=self.emb_dim, mlp_dims=self.mlp_dims,
             bert_path_or_name=bert_path_or_name,
             clip_path_or_name=clip_path_or_name,
-            out_channels=320,  # This parameter may not be directly used in the current model
+            out_channels=320,
             dropout=self.dropout, use_cuda=self.use_cuda,
             num_domains=num_domains
         )
@@ -470,7 +470,7 @@ class Trainer():
                     if label is None:
                         raise ValueError('Training batch requires labels')
 
-                    final_logits, text_logits, image_logits, fusion_logits = self.model(**batch_data)
+                    final_logits, text_logits, image_logits, fusion_logits = self.model(**model_inputs(batch_data))
 
                     loss0 = loss_fn(final_logits, label.float())
                     loss1 = loss_fn(text_logits, label.float())
@@ -503,11 +503,11 @@ class Trainer():
 
             if self.val_loader is None:
                 logger.warning("Val loader not provided, skipping validation.")
-                continue  # Skip validation
+                continue
 
             try:
                 val_results = self.test(self.val_loader)
-                if not val_results:  # Check if val_results is empty or invalid
+                if not val_results:
                     logger.warning(
                         f"Val epoch {epoch + 1} did not return valid results. Skipping score processing for this epoch.")
                     continue
@@ -522,7 +522,7 @@ class Trainer():
                     f"Val E{epoch + 1}: Acc:{acc_val:.4f} F1:{f1_val:.4f} AUC:{auc_text} Tracked({self.metric_key_for_early_stop}):{current_metric_val:.4f}")
                 logger.info(f"  Real:{repr(val_results.get('real', {}))}, Fake:{repr(val_results.get('fake', {}))}")
 
-                mark = recorder.add(val_results)  # recorder.add should handle empty val_results if designed to
+                mark = recorder.add(val_results)
                 if mark == 'save':
                     save_p = os.path.join(self.save_param_dir, 'best_model.pth')
                     save_state(self.model, save_p)
@@ -559,7 +559,7 @@ class Trainer():
                 data = clipdata2gpu(batch) if self.use_cuda else batch2dict(batch)
                 if data is None or data.get('label') is None or data.get('category') is None:
                     raise ValueError('Evaluation batch requires labels and categories')
-                logits, _, _, _ = self.model(**data)
+                logits, _, _, _ = self.model(**model_inputs(data))
                 if not torch.isfinite(logits).all():
                     raise ValueError('Evaluation produced nonfinite logits')
                 probabilities = torch.sigmoid(logits)

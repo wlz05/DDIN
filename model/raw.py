@@ -9,7 +9,7 @@ from positional_encodings.torch_encodings import PositionalEncoding1D, Positiona
 from transformers import BertModel
 import torch.nn as nn
 import mae
-from utils.utils import data2gpu, Averager, metrics, Recorder, clipdata2gpu
+from utils.utils import data2gpu, Averager, metrics, Recorder, clipdata2gpu, model_inputs
 from utils.utils import metricsTrueFalse
 from .layers import *
 from .pivot import *
@@ -617,7 +617,7 @@ class Trainer():
                 batch_data = clipdata2gpu(batch)
                 label = batch_data['label']
 
-                label0, text_fake_news, image_fake_news, fusion_fake_news = self.model(**batch_data)
+                label0, text_fake_news, image_fake_news, fusion_fake_news = self.model(**model_inputs(batch_data))
                 loss0 = loss_fn(label0, label.float())
 
                 loss12 = loss_fn(text_fake_news, label.float())
@@ -658,7 +658,7 @@ class Trainer():
                 batch_data = clipdata2gpu(batch)
                 batch_label = batch_data['label']
                 batch_category = batch_data['category']
-                batch_label_pred, _, _, _ = self.model(**batch_data)
+                batch_label_pred, _, _, _ = self.model(**model_inputs(batch_data))
 
                 label.extend(batch_label.detach().cpu().numpy().tolist())
                 pred.extend(batch_label_pred.detach().cpu().numpy().tolist())

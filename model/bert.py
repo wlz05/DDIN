@@ -11,7 +11,7 @@ from .layers import *
 from sklearn.metrics import *
 from transformers import BertModel
 from transformers import RobertaModel
-from utils.utils import data2gpu, Averager, metrics, Recorder
+from utils.utils import data2gpu, Averager, metrics, Recorder, model_inputs
 import logging
 
 class BertFNModel(torch.nn.Module):
@@ -91,7 +91,7 @@ class Trainer():
                 label = batch_data['label']
 
                 optimizer.zero_grad()
-                pred = self.model(**batch_data)
+                pred = self.model(**model_inputs(batch_data))
                 loss = loss_fn(pred, label.float())
                 optimizer.zero_grad()
                 loss.backward()
@@ -129,7 +129,7 @@ class Trainer():
                 batch_data = data2gpu(batch, self.use_cuda)
                 batch_label = batch_data['label']
                 batch_category = batch_data['category']
-                batch_pred = self.model(**batch_data)
+                batch_pred = self.model(**model_inputs(batch_data))
 
                 label.extend(batch_label.detach().cpu().numpy().tolist())
                 pred.extend(batch_pred.detach().cpu().numpy().tolist())

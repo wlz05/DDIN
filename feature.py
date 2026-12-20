@@ -80,7 +80,7 @@ model = MultiDomainPLEFENDModel(
     emb_dim=config['emb_dim'],
     mlp_dims=final_mlp_dims,
     bert=config['bert'],
-    out_channels=320,  # matches domain_weibo.py
+    out_channels=320,
     dropout=config['model_params']['mlp']['dropout']
 ).to(DEVICE)
 
@@ -138,7 +138,7 @@ logger.info("t-SNE complete!")
 
 logger.info("Plotting visualization...")
 fig, ax = plt.subplots(figsize=(8, 8))
-custom_palette = ["#E67E22", "#3498DB"]  # orange vs blue
+custom_palette = ["#E67E22", "#3498DB"]
 
 sns.scatterplot(
     x=tsne_results[:, 0], y=tsne_results[:, 1],

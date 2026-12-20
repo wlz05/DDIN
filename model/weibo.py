@@ -28,7 +28,7 @@ class BinaryFocalLoss(nn.Module):
             return focal_loss.mean()
         return focal_loss.sum()
 
-from utils.utils import clipdata2gpu, Averager, metricsTrueFalse, Recorder
+from utils.utils import clipdata2gpu, Averager, metricsTrueFalse, Recorder, model_inputs
 from .layers import MLP, MaskAttention, TokenAttention, cnn_extractor, MLP_fusion, clip_fuion
 from timm.models.vision_transformer import Block
 
@@ -283,7 +283,7 @@ class Trainer():
                 (final_prob, text_prob, image_prob, fusion_prob,
                  F_text, F_image, F_cross,
                  P_delta_text, P_delta_image, P_delta_cross,
-                 manip_logits) = self.model(**batch_data)
+                 manip_logits) = self.model(**model_inputs(batch_data))
 
                 loss_main = self.bce_loss(final_prob, labels)
                 loss_aux = (self.bce_loss(text_prob, labels) + self.bce_loss(image_prob, labels) + self.bce_loss(
@@ -338,7 +338,7 @@ class Trainer():
         with torch.no_grad():
             for batch in tqdm.tqdm(dataloader):
                 batch_data = clipdata2gpu(batch, self.use_cuda)
-                final_prob, _, _, _, _, _, _, _, _, _, _ = self.model(**batch_data)
+                final_prob, _, _, _, _, _, _, _, _, _, _ = self.model(**model_inputs(batch_data))
 
                 all_preds.extend(final_prob.cpu().numpy())
                 all_labels.extend(batch_data['label'].cpu().numpy())

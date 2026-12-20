@@ -209,7 +209,7 @@ def init_distributed_mode(args):
         args.gpu = args.rank % torch.cuda.device_count()
     else:
         print('Not using distributed mode')
-        setup_for_distributed(is_master=True)  # hack
+        setup_for_distributed(is_master=True)
         args.distributed = False
         return
 

@@ -164,7 +164,7 @@ class SimpleGate(nn.Module):
 class conv_block(nn.Module):
     def __init__(self, in_channels, out_channels, xbn=False, **kwargs):
         super(conv_block, self).__init__()
-        self.relu = nn.SiLU() #SimpleGate() #nn.ReLU() nn.SiLU(),
+        self.relu = nn.SiLU()
         self.conv = nn.Conv2d(in_channels, out_channels, **kwargs)
         self.batchnorm = nn.BatchNorm2d(out_channels) if not xbn else nn.GroupNorm(num_channels=out_channels,num_groups=16)
 
