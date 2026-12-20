@@ -29,6 +29,14 @@ class ProtocolTests(unittest.TestCase):
             main.main()
         self.assertEqual(sweep.call_args.args[1], [42, 52, 3047, 3407])
 
+    def test_single_gpu_selection(self):
+        from run import HARDWARE, select_gpu
+        self.assertEqual(HARDWARE, {'gpu': 'NVIDIA GeForce RTX 4090', 'gpu_count': 1, 'device': 'cuda:0'})
+        self.assertEqual(select_gpu(' 3 '), '3')
+        self.assertEqual(select_gpu('-1'), '-1')
+        with self.assertRaisesRegex(ValueError, 'one GPU'):
+            select_gpu('0,1')
+
     def test_seed_summary_averages_metrics_without_pooling_predictions(self):
         from run import SEEDS, seed_summary
         rows = [{"seed": seed, "metrics": {"metric": value, "domain": {"auc": None}}, "protocol": {"inputs": "fixed"}} for seed, value in zip(SEEDS, (0.2, 0.4, 0.6, 0.8))]

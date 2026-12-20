@@ -11,7 +11,14 @@ import tempfile
 from pathlib import Path
 from copy import deepcopy
 
+HARDWARE = {'gpu': 'NVIDIA GeForce RTX 4090', 'gpu_count': 1, 'device': 'cuda:0'}
 SEEDS = (42, 52, 3047, 3407)
+
+def select_gpu(value):
+    value = value.strip()
+    if ',' in value:
+        raise ValueError('DDIN uses one GPU per run')
+    return value
 
 def seed_summary(records, seeds=SEEDS):
     seeds = list(seeds)

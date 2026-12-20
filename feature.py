@@ -21,7 +21,7 @@ except ImportError as e:
     logger.warning("feature.py requires model/weibo.py. Run main.py first for training.")
     MultiDomainPLEFENDModel = None
 try:
-    from run import Run
+    from run import HARDWARE, Run, select_gpu
     logger.info("Imported Run class from run.py.")
 except ImportError as e:
     logger.error(f"Failed to import Run class: {e}")
@@ -30,7 +30,7 @@ except ImportError as e:
 parser = argparse.ArgumentParser(description="Generate t-SNE visualization for a dataset.")
 parser.add_argument('--dataset', default='weibo', choices=['weibo', 'weibo21'], help="Dataset to visualize.")
 parser.add_argument('--batchsize', type=int, default=64, help="Batch size for data loading.")
-parser.add_argument('--gpu', default='0', help="GPU device ID.")
+parser.add_argument('--gpu', type=select_gpu, default='0', help=f"Select one GPU by ID. Target: {HARDWARE['gpu']}.")
 args = parser.parse_args()
 args.dataset = args.dataset.lower()
 os.environ["CUDA_VISIBLE_DEVICES"] = args.gpu

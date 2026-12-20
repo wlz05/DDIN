@@ -6,7 +6,7 @@ import argparse
 import torch
 import numpy as np
 import json
-from run import Run, SEEDS, run_seeds
+from run import HARDWARE, Run, SEEDS, run_seeds, select_gpu
 
 def main():
     parser = argparse.ArgumentParser()
@@ -25,7 +25,8 @@ def main():
     seed_options = parser.add_mutually_exclusive_group()
     seed_options.add_argument('--seed', type=int, help='Run one explicit training seed')
     seed_options.add_argument('--seeds', type=int, nargs='+', help='Run the declared seed grid; default: 42 52 3047 3407')
-    parser.add_argument('--gpu', default='0')
+    parser.add_argument('--gpu', type=select_gpu, default='0',
+                        help=f"Select one GPU by ID. The experiment uses one {HARDWARE['gpu']}.")
     parser.add_argument('--bert_emb_dim', type=int, default=768)
     parser.add_argument('--w2v_emb_dim', type=int, default=200)
     parser.add_argument('--lr', type=float, default=0.0001)
@@ -58,6 +59,7 @@ def main():
           f'batchsize: {args.batchsize}; epoch: {args.epoch}; gpu: {args.gpu}; emb_dim: {emb_dim}')
 
     config = {
+        'hardware_profile': dict(HARDWARE),
         'use_cuda': torch.cuda.is_available(),
         'batchsize': args.batchsize,
         'max_len': args.max_len,
