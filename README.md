@@ -60,8 +60,10 @@ block-beta
 
 ## Requirements
 
+<div align="center">
+
 | Dependency | Version |
-|------------|---------|
+|:---:|:---:|
 | Python | 3.10 (Ubuntu 22.04) |
 | PyTorch | 2.1.0 |
 | GPU | Single NVIDIA GeForce RTX 4090 |
@@ -81,6 +83,8 @@ block-beta
 | tqdm | latest |
 | ftfy | latest |
 | regex | latest |
+
+</div>
 
 ### Installation
 
@@ -128,7 +132,7 @@ python main.py --dataset weibo --epoch 50 --batchsize 64 --lr 0.0001 --gpu 0
 # Weibo21 (9 domains)
 python main.py --dataset weibo21 --epoch 50 --batchsize 64 --lr 0.0001 --gpu 0
 
-# FineFake (7 domains) - DDIN core model
+# FineFake (7 domains) - DDIN
 python main.py --dataset finefake --model_name DDIN --epoch 50 --batchsize 64 --lr 0.0001 --gpu 0
 
 # FineFake (7 domains) - GossipCop PLE-FEND model variant
@@ -137,9 +141,11 @@ python main.py --dataset finefake --model_name Gossip --epoch 50 --batchsize 64 
 
 ### Arguments
 
+<div align="center">
+
 | Argument | Default | Description |
-|----------|---------|-------------|
-| `--model_name` | `DDIN` | Model: `DDIN` (core) or `Gossip` (FineFake only) |
+|:---:|:---:|:---:|
+| `--model_name` | `DDIN` | `DDIN` or `Gossip` (FineFake only) |
 | `--root_path` | dataset default | Relative prepared dataset root |
 | `--official_root` | dataset root | Relative directory containing released partition references |
 | `--dataset` | `weibo21` | Dataset: `weibo`, `weibo21`, `finefake` |
@@ -154,6 +160,8 @@ python main.py --dataset finefake --model_name Gossip --epoch 50 --batchsize 64 
 | `--seed` | unset | Set the run seed |
 | `--bert_emb_dim` | `768` | BERT embedding dimension |
 
+</div>
+
 The AdamW weight decay is **0.01** in the training configuration. Text preparation uses a maximum of **128 tokens**; CLIP follows its encoder context limit.
 
 ---
@@ -162,11 +170,15 @@ The AdamW weight decay is **0.01** in the training configuration. Text preparati
 
 ### 1. Data Partitions
 
+<div align="center">
+
 | Dataset | Partition source | Prepared annotations |
-| --- | --- | --- |
+| :---: | :---: | :---: |
 | Weibo | Released `train_id.pickle`, `validate_id.pickle`, and `test_id.pickle`; retain each post's assigned subset | `data/train_origin.csv`, `val_origin.csv`, `test_origin.csv` |
 | Weibo21 | Released `train.pkl`, `val.pkl`, and `test.pkl`; retain the released subset when preparing multimodal Excel annotations | `weibo21/train_datasets.xlsx`, `val_datasets.xlsx`, `test_datasets.xlsx` |
 | FineFake | Supplied membership or a fixed **6:2:2** classification reproduction | `FineFake/train.csv`, `val.csv`, `test.csv` |
+
+</div>
 
 Use the released Weibo post IDs to assign partitions and retain `post_id` in the prepared CSVs. For Weibo21, use the three released partitions and filter the undetermined category. Prepare Weibo21 annotations from the corresponding released subset, retaining content and labels while mapping the nine named domains to the English category names below. Put the reference pickles in the dataset root, or select their directory with `--official_root`. Training compares the prepared rows with these references before initializing a backbone.
 
@@ -202,11 +214,15 @@ The launcher saves per-run checkpoints and metric records under `./param_model/`
 
 ### Dataset Category Mapping
 
+<div align="center">
+
 | Dataset   | Domains | Categories |
-|-----------|---------|------------|
+|:---:|:---:|:---:|
 | **Weibo** | 9 | Economy, Health, Military, Science, Politics, International, Education, Entertainment, Society |
 | **Weibo21** | 9 | Technology, Military, Education, Disaster, Politics, Healthcare, Finance, Entertainment, Society |
 | **FineFake** | 7 | Politics, Entertainment, Business, Health, Society, Conflict, Uncategorized |
+
+</div>
 
 > **Note:** DDIN dynamically sets `num_domains = len(category_dict)`, adapting to any number of categories.
 
@@ -214,8 +230,10 @@ The launcher saves per-run checkpoints and metric records under `./param_model/`
 
 ## Training Techniques
 
+<div align="center">
+
 | Technique | Description |
-|-----------|-------------|
+|:---:|:---:|
 | **FGM Adversarial Training** | Applies perturbation to BERT embeddings to improve model robustness |
 | **EMA (Exponential Moving Average)** | Smooths model parameters for better generalization |
 | **Warmup + Cosine Annealing** | Linear warmup for the first 3 epochs, followed by cosine decay |
@@ -224,6 +242,8 @@ The launcher saves per-run checkpoints and metric records under `./param_model/`
 | **Domain-Adaptive Contrastive Loss** | Enhances cross-modal consistency learning with domain-aware weighting |
 | **Mixture of Experts (MoE)** | Per-domain specific + shared experts with learned gating networks |
 | **Early Stopping** | Training halts when validation performance stops improving for N epochs |
+
+</div>
 
 ---
 

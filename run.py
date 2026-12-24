@@ -13,6 +13,18 @@ from copy import deepcopy
 
 HARDWARE = {'gpu': 'NVIDIA GeForce RTX 4090', 'gpu_count': 1, 'device': 'cuda:0'}
 SEEDS = (42, 52, 3047, 3407)
+MODEL_NAMES = ('DDIN', 'Gossip')
+
+def name_key(value: str) -> str:
+    return value.lower()
+
+def model_name(value):
+    if isinstance(value, str):
+        key = name_key(value)
+        for name in MODEL_NAMES:
+            if key == name_key(name):
+                return name
+    raise ValueError('Choose the DDIN or Gossip model driver')
 
 def select_gpu(value):
     value = value.strip()
@@ -84,6 +96,7 @@ def run_seeds(config, seeds=SEEDS):
     seeds = list(seeds)
     if not seeds or len(set(seeds)) != len(seeds) or any(type(seed) is not int or not 0 <= seed < 2 ** 32 for seed in seeds):
         raise ValueError("Seeds must be distinct unsigned 32-bit integers")
+    config = dict(config, model_name=model_name(config.get("model_name")))
     root = Path(config["save_param_dir"])
     records, frozen = [], None
     settings = deepcopy(config)
@@ -127,9 +140,7 @@ class Run():
             raise ValueError('Choose weibo, weibo21, or finefake')
         if config.get('emb_type') != 'bert':
             raise ValueError('The configured loaders require BERT tokenization')
-        if config.get('model_name') not in ('DDIN', 'Gossip'):
-            raise ValueError('Choose the DDIN or Gossip model driver')
-        self.configinfo = dict(config)
+        self.configinfo = dict(config, model_name=model_name(config.get('model_name')))
         path_keys = ("root_path", "official_root", "vocab_file", "bert", "save_param_dir", "finefake_train", "finefake_val", "finefake_test")
         for key in path_keys:
             value = self.configinfo.get(key)

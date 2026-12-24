@@ -6,11 +6,11 @@ import argparse
 import torch
 import numpy as np
 import json
-from run import HARDWARE, Run, SEEDS, run_seeds, select_gpu
+from run import HARDWARE, MODEL_NAMES, Run, SEEDS, model_name, run_seeds, select_gpu
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model_name', default='DDIN', choices=['DDIN', 'Gossip'])
+    parser.add_argument('--model_name', default='DDIN', type=model_name, choices=MODEL_NAMES)
     # Normalize dataset names before selecting a loader.
     parser.add_argument('--dataset', default='weibo21', type=str.lower, choices=['weibo', 'weibo21', 'finefake'])
     parser.add_argument('--epoch', type=int, default=50)
@@ -55,7 +55,7 @@ def main():
         emb_dim = args.w2v_emb_dim
         vocab_file = args.w2v_vocab_file
 
-    print(f'lr: {args.lr}; model name: {args.model_name} (DDIN Core); emb_type: {args.emb_type}; '
+    print(f'lr: {args.lr}; model name: {args.model_name}; emb_type: {args.emb_type}; '
           f'batchsize: {args.batchsize}; epoch: {args.epoch}; gpu: {args.gpu}; emb_dim: {emb_dim}')
 
     config = {
